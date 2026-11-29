@@ -16,7 +16,7 @@
 #include <unordered_set>
 
 namespace sc {
-enum class EditTool { None, Select, Cut, Move };
+enum class EditTool { None, Select, Cut, Move, Rotate, Scale };
 enum class SelectionChange { None, Add, Remove };
 
 class Viewport : public QRhiWidget {
@@ -36,7 +36,7 @@ public:
     bool canCut() const;
     void selectObject(int id);
     void hoverObject(int id);
-    void cancelTranslation();
+    void cancelTransform();
     void setSelectionOptions(SelectionOptions value) { selectionOptions=value; if(!committed) edit={}; clearHover(); }
     void setQuad(bool enabled);
     void setAppearance(const Appearance &settings) { appearance=settings; update(); }
@@ -44,6 +44,8 @@ public:
 signals:
     void activeObjectChanged(int id);
     void selectionCommitted();
+    void transformPreview(int id,PartTransform delta);
+    void transformObject(int id,PartTransform delta);
     void translationPreview(QVector3D delta);
     void translateObject(int id,QVector3D delta);
     void quadChanged(bool enabled);
@@ -61,11 +63,13 @@ protected:
     void keyReleaseEvent(QKeyEvent *) override;
     bool event(QEvent *) override;
 private:
-    enum class Drag { None, Orbit, Pan, Dolly, Axis, Translate };
+    enum class Drag { None, Orbit, Pan, Dolly, Axis, Transform };
     EditTool tool=EditTool::None;
     int object=-1,listHover=-1,moveAxis=-1;
     size_t objectBase=0;
     QVector3D pivot,moveDelta;
+    PartTransform previewTransform;
+    void updateTransform(QPointF pos);
     std::vector<int> objectFaces,listFaces;
     bool objectFocused=false,hoverDirty=true,moveDirty=false;
     void activateObject(int id,bool focus);

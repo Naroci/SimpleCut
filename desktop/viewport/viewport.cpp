@@ -25,6 +25,15 @@ constexpr auto physicalCtrl=Qt::ControlModifier;
 constexpr auto physicalCtrlKey=Qt::Key_Control;
 #endif
 
+bool transformsObject(EditTool tool) {
+    return tool==EditTool::Move || tool==EditTool::Rotate || tool==EditTool::Scale;
+}
+HandleShape shapeOf(EditTool tool) {
+    if(tool==EditTool::Rotate) return HandleShape::Ring;
+    if(tool==EditTool::Scale) return HandleShape::Block;
+    return HandleShape::Arrow;
+}
+
 SelectionChange changeFor(Qt::KeyboardModifiers modifiers) {
     if(modifiers==Qt::ShiftModifier) return SelectionChange::Add;
     if(modifiers==(physicalCtrl|Qt::ShiftModifier)) return SelectionChange::Remove;
@@ -58,7 +67,8 @@ protected:
         gizmos(p);
         if (tool!=EditTool::None) {
             QFont f=font(); f.setBold(true); f.setPixelSize(15); p.setFont(f);
-            const QString text=tool==EditTool::Select?"Aktiv: Auswahl":tool==EditTool::Move?"Aktiv: Bewegen":"Aktiv: Schneiden";
+            const QString text=tool==EditTool::Select?"Aktiv: Auswahl":tool==EditTool::Move?"Aktiv: Bewegen":
+                tool==EditTool::Rotate?"Aktiv: Drehen":tool==EditTool::Scale?"Aktiv: Skalieren":"Aktiv: Schneiden";
             const int w=p.fontMetrics().horizontalAdvance(text)+20;
             p.setRenderHint(QPainter::Antialiasing);
             for(int i=0;i<(quad?4:1);++i) {
@@ -138,7 +148,7 @@ void Viewport::setModel(std::shared_ptr<const Model> next,std::shared_ptr<const 
         camera.target=((camera.target/oldScale)+(oldCenter-center))*scale;
         camera.distance*=scale/oldScale; camera.fittedDistance*=scale/oldScale;
     } else frameAll();
-    moveAxis=-1; moveDelta={}; moveDirty=false; drag=Drag::None;
+    moveAxis=-1; moveDelta={}; previewTransform={}; moveDirty=false; drag=Drag::None;
     hoverObject(-1); activateObject(-1,false);
     upload = true;
     update();
@@ -159,7 +169,7 @@ void Viewport::frame(int i) {
 void Viewport::frameAll() { for(int i=0;i<4;++i) frame(i); }
 void Viewport::setQuad(bool enabled) {
     if (quad==enabled) return;
-    cancelTranslation();
+    cancelTransform();
     transition.stop();
     if (enabled) {
         for (int i : {0,2,3}) {
@@ -295,7 +305,12 @@ void Viewport::render(QRhiCommandBuffer *cb) {
         moveDirty=false;
         auto begin=model->vertices.begin()+objectBase;
         std::vector<Vertex> vertices(begin,begin+model->parts[object].positions.size());
-        for(auto &v:vertices) v.position+=moveDelta;
+        const auto &matrix=previewTransform.matrix;
+        const auto normals=matrix.normalMatrix();
+        for(auto &v:vertices) {
+            v.position=matrix.map(v.position);
+            if(matrix.flags()>QMatrix4x4::Translation) v.normal=transformNormal(normals,v.normal);
+        }
         batch->uploadStaticBuffer(gpu->vertices.get(),quint32(objectBase*sizeof(Vertex)),quint32(vertices.size()*sizeof(Vertex)),vertices.data());
     }
     auto uploadHighlight=[&](Gpu::Highlight &layer,std::span<const int> faces) {
@@ -329,7 +344,7 @@ void Viewport::render(QRhiCommandBuffer *cb) {
     };
     if(selectionDirty) {
         selectionDirty=false;
-        if((tool==EditTool::Move || objectFocused) && object>=0) uploadHighlight(gpu->selection,objectFaces);
+        if((transformsObject(tool) || objectFocused) && object>=0) uploadHighlight(gpu->selection,objectFaces);
         else if(selecting || tool==EditTool::Cut) uploadHighlight(gpu->selection,(committed || showingEdit) ? edit.faces : checkedPreview);
         else uploadHighlight(gpu->selection,{});
     }
@@ -372,7 +387,16 @@ void Viewport::render(QRhiCommandBuffer *cb) {
             };
             write(group);
             auto normalizedMvp=rhi()->clipSpaceCorrMatrix()*c.projection(aspect)*view;
-            if(tool==EditTool::Move && group==4) normalizedMvp.translate(moveDelta*scale);
+            if((group==4 || (group==28 && listHover==object)) && !previewTransform.matrix.isIdentity()) {
+                // Outline edges and camera rays live in normalized model space.
+                QMatrix4x4 local;
+                local.scale(scale); local.translate(-center);
+                local*=previewTransform.matrix; local.translate(center); local.scale(1.f/scale);
+                normalizedMvp*=local;
+                const auto inverse=local.inverted();
+                highlight.eye=inverse*u.eye;
+                highlight.forwardOrtho=QVector4D(inverse.mapVector(u.forwardOrtho.toVector3D()),u.forwardOrtho.w());
+            }
             std::memcpy(highlight.mvp,normalizedMvp.constData(),sizeof(highlight.mvp));
             highlight.appearance={float(pane.width()),float(pane.height()),float(devicePixelRatioF()),
                                   (committed || objectFocused) && !editing && group!=28 ? 1.f : 0.f};
@@ -445,7 +469,7 @@ void Viewport::render(QRhiCommandBuffer *cb) {
         drawHighlight(gpu->hover,28,3);
     }
     cb->endPass();
-    if(tool==EditTool::Move) overlay->update();
+    if(transformsObject(tool)) overlay->update();
     if((committed || objectFocused) && tool!=EditTool::None && isVisible() && !dashFrame.isActive()) dashFrame.start();
 }
 void Viewport::axis(int pane,float yaw,float pitch) {
@@ -526,8 +550,8 @@ void Viewport::clearHover() {
     selectionDirty=true; update();
 }
 void Viewport::setTool(EditTool value) {
-    cancelTranslation(); tool=value; selecting=value==EditTool::Select;
-    objectFocused=tool==EditTool::Move && object>=0;
+    cancelTransform(); tool=value; selecting=value==EditTool::Select;
+    objectFocused=transformsObject(tool) && object>=0;
     clearHover(); overlay->update(); setFocus();
 }
 std::vector<int> Viewport::facesOf(int id) const {
@@ -546,6 +570,11 @@ int Viewport::partAtFace(int face) const {
 }
 void Viewport::activateObject(int id,bool focus) {
     bool changed=object!=id;
+    if(changed && moveDirty) {
+        // A cancelled preview may still be in the old object's GPU range.
+        // Restore the source mesh before drawing a different active object.
+        upload=true; moveDirty=false;
+    }
     object=id; objectFocused=focus && id>=0; objectFaces=facesOf(id); objectBase=0;
     if(id>=0 && !model->parts[id].positions.empty()) {
         for(int i=0;i<id;++i) objectBase+=model->parts[i].positions.size();
@@ -586,10 +615,10 @@ SelectionBookmark Viewport::selectionBookmark() const {
 }
 
 void Viewport::restoreSelection(const SelectionBookmark &state) {
-    cancelTranslation();
+    cancelTransform();
     clearHover();
     if(state.whole) { selectObject(state.object); return; }
-    activateObject(state.object,tool==EditTool::Move);
+    activateObject(state.object,transformsObject(tool));
     edit={};
     committed=!state.region.isEmpty();
     wholeObjectSelection=false;
@@ -621,14 +650,15 @@ void Viewport::hoverObject(int id) {
     listHover=id; listFaces=facesOf(id); hoverDirty=true; update();
 }
 void Viewport::paintGizmos(QPainter &p) const {
-    if(tool!=EditTool::Move || object<0) return;
+    if(!transformsObject(tool) || object<0) return;
     for(int i=0;i<4;++i) if(quad || i==1) {
         QRect pane=paneRect(i,size()); p.save(); p.setClipRect(pane);
-        MoveGizmo(cameras[i],pane,(pivot+moveDelta-center)*scale,scale).draw(p); p.restore();
+        MoveGizmo(cameras[i],pane,(pivot+moveDelta-center)*scale,scale,shapeOf(tool)).draw(p); p.restore();
     }
 }
-void Viewport::cancelTranslation() {
-    if(moveDelta.isNull() && drag!=Drag::Translate) return;
+void Viewport::cancelTransform() {
+    if(previewTransform.matrix.isIdentity() && drag!=Drag::Transform) return;
+    previewTransform={}; emit transformPreview(object,previewTransform);
     moveDelta={}; emit translationPreview(moveDelta); moveDirty=true; drag=Drag::None; moveAxis=-1; update(); overlay->update();
 }
 int Viewport::hitAt(QPointF pos) const {
@@ -779,12 +809,13 @@ void Viewport::hover(QPointF pos) {
     scrollRemainder=0; selectionDirty=true; update();
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
+    if(drag==Drag::Transform) {e->accept(); return;}
     setFocus(); transition.stop();
     active=dragPane=paneAt(e->position()); previous=dragStart=e->position();
     dragOrigin=cameras[active]; dragButton=e->button();
-    if(tool==EditTool::Move && dragButton==Qt::LeftButton && e->modifiers()==Qt::NoModifier) {
-        if(object>=0) moveAxis=MoveGizmo(cameras[active],paneRect(active,size()),(pivot-center)*scale,scale).hit(e->position());
-        if(moveAxis>=0) drag=Drag::Translate;
+    if(transformsObject(tool) && dragButton==Qt::LeftButton && e->modifiers()==Qt::NoModifier) {
+        if(object>=0) moveAxis=MoveGizmo(cameras[active],paneRect(active,size()),(pivot-center)*scale,scale,shapeOf(tool)).hit(e->position());
+        if(moveAxis>=0) drag=Drag::Transform;
         else { int id=partAtFace(hitAt(e->position())); if(id>=0) selectObject(id); else { edit={};committed=false;activateObject(-1,false); emit selectionCommitted(); } }
         e->accept(); return;
     }
@@ -810,22 +841,50 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
     else if (!navigation.lookup(event,e->modifiers(),"NORTH").op.isEmpty()) drag=Drag::Axis;
 }
 void Viewport::mouseReleaseEvent(QMouseEvent *e) {
-    if(drag==Drag::Translate && e->button()==Qt::LeftButton) {
+    if(drag==Drag::Transform && e->button()==Qt::LeftButton) {
+        updateTransform(e->position());
         drag=Drag::None; moveAxis=-1;
-        if(!moveDelta.isNull()) emit translateObject(object,moveDelta);
+        if(!previewTransform.matrix.isIdentity()) {
+            if(tool==EditTool::Move) emit translateObject(object,moveDelta);
+            emit transformObject(object,previewTransform);
+        }
         e->accept(); return;
     }
     if (e->button()==dragButton) { drag=Drag::None; active=paneAt(e->position()); hover(e->position()); }
 }
+void Viewport::updateTransform(QPointF pos) {
+    MoveGizmo gizmo(cameras[dragPane],paneRect(dragPane,size()),(pivot-center)*scale,scale,shapeOf(tool));
+    if(gizmo.unit<=0) return;
+    previewTransform={};
+    auto &matrix=previewTransform.matrix;
+    const auto travel=pos-dragStart;
+    if(tool==EditTool::Move) {
+        moveDelta[moveAxis]=gizmo.displacement(moveAxis,travel);
+        matrix.translate(moveDelta); emit translationPreview(moveDelta);
+    } else {
+        QVector3D axis;
+        matrix.translate(pivot);
+        if(tool==EditTool::Rotate) {
+            axis[moveAxis]=1;
+            float angle=gizmo.rotationDegrees(moveAxis,dragStart,pos);
+            previewTransform.rotation=QQuaternion::fromAxisAndAngle(axis,angle);
+            matrix.rotate(previewTransform.rotation);
+        } else {
+            const float factor=gizmo.scaleFactor(moveAxis,travel);
+            QVector3D factors(1,1,1);
+            if(moveAxis==3) factors=QVector3D(factor,factor,factor);
+            else factors[moveAxis]=factor;
+            matrix.scale(factors);
+        }
+        matrix.translate(-pivot);
+        emit transformPreview(object,previewTransform);
+    }
+    moveDirty=true; overlay->update(); update();
+}
 void Viewport::mouseMoveEvent(QMouseEvent *e) {
     QPointF pos=e->position(), delta=pos-previous;
     previous=pos;
-    if(drag==Drag::Translate) {
-        MoveGizmo gizmo(cameras[dragPane],paneRect(dragPane,size()),(pivot-center)*scale,scale);
-        moveDelta[moveAxis]=gizmo.displacement(moveAxis,pos-dragStart);
-        emit translationPreview(moveDelta);
-        moveDirty=true; overlay->update(); update(); return;
-    }
+    if(drag==Drag::Transform) {updateTransform(pos); return;}
     if (drag==Drag::None) {
         active=paneAt(pos);
         auto mode=changeFor(e->modifiers());
@@ -861,6 +920,7 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     syncSides(dragPane); update();
 }
 void Viewport::wheelEvent(QWheelEvent *e) {
+    if(drag==Drag::Transform) {e->accept(); return;}
     transition.stop();
     active=paneAt(e->position());
     const float steps=e->pixelDelta().y() ? e->pixelDelta().y()/48.f : e->angleDelta().y()/120.f;
@@ -925,7 +985,7 @@ void Viewport::wheelEvent(QWheelEvent *e) {
     e->accept(); syncSides(active); update();
 }
 bool Viewport::event(QEvent *e) {
-    if(e->type()==QEvent::FocusOut && drag==Drag::Translate) cancelTranslation();
+    if(e->type()==QEvent::FocusOut && drag==Drag::Transform) cancelTransform();
     if(e->type()==QEvent::Leave || e->type()==QEvent::FocusOut) clearHover();
     if (e->type()==QEvent::NativeGesture) {
         if(selecting) clearHover();
@@ -960,7 +1020,7 @@ bool Viewport::handleModifierKey(QKeyEvent *e,bool pressed) {
     e->accept(); return true;
 }
 void Viewport::keyPressEvent(QKeyEvent *e) {
-    if(e->key()==Qt::Key_Escape && drag==Drag::Translate) {cancelTranslation(); e->accept(); return;}
+    if(e->key()==Qt::Key_Escape && drag==Drag::Transform) {cancelTransform(); e->accept(); return;}
     if(handleModifierKey(e,true)) return;
     if(e->key()==Qt::Key_Escape && drag!=Drag::None) {
         cameras[dragPane]=dragOrigin; drag=Drag::None; update(); return;

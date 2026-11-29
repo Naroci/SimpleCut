@@ -34,7 +34,7 @@
 
 namespace sc {
 namespace {
-enum class Glyph { Cube, Folder, Minus, Max, Close, Sphere, Export, Collection, Adjust, Pointer, Scissors, Move, Object };
+enum class Glyph { Cube, Folder, Minus, Max, Close, Sphere, Export, Collection, Adjust, Pointer, Scissors, Move, Rotate, Scale, Object };
 class Icon final : public QIconEngine {
 public:
     explicit Icon(Glyph glyph) : glyph(glyph) {}
@@ -83,6 +83,11 @@ public:
             line({{16,3},{16,29}}); line({{3,16},{29,16}});
             line({{12,7},{16,3},{20,7}}); line({{12,25},{16,29},{20,25}});
             line({{7,12},{3,16},{7,20}}); line({{25,12},{29,16},{25,20}}); break;
+        case Glyph::Rotate:
+            p->drawArc(QRectF(5,5,22,22),45*16,285*16);
+            line({{18,4},{24,6},{22,12}}); break;
+        case Glyph::Scale:
+            line({{7,25},{25,7}}); p->drawRect(QRectF(3,21,8,8)); p->drawRect(QRectF(21,3,8,8)); break;
         case Glyph::Pointer:
             p->setBrush(Qt::white); p->setPen(Qt::NoPen);
             p->drawPolygon(QPolygonF{{6,2},{27,20},{18,20},{22,28},{17,30},{13,21},{6,27}});
@@ -179,11 +184,18 @@ Window::Window() {
     };
     auto *cut=toolButton("cutTool","Schneiden",Glyph::Scissors);
     auto *move=toolButton("moveTool","Bewegen",Glyph::Move);
+    auto *rotate=toolButton("rotateTool","Drehen",Glyph::Rotate);
+    auto *scaleTool=toolButton("scaleTool","Skalieren",Glyph::Scale);
+    rotate->setToolTip("Am Achsenring um die Objektmitte drehen");
+    scaleTool->setToolTip("Am Achsengriff skalieren · Mitte für gleichmäßige Skalierung");
     tools->addStretch(); work->addWidget(rail);
     auto *middle=new QVBoxLayout; middle->setSpacing(0); work->addLayout(middle,1);
     viewport=new Viewport; middle->addWidget(viewport,1);
     properties=new ObjectProperties(icon(Glyph::Cube)); middle->addWidget(properties);
     connect(viewport,&Viewport::translationPreview,properties,&ObjectProperties::setOffset);
+    connect(viewport,&Viewport::transformPreview,this,[this](int id,PartTransform change){
+        if(model && id>=0) properties->previewTransform(model->parts.at(id),change);
+    });
     auto *browser=new QWidget; browser->setObjectName("objectBrowser"); browser->setFixedWidth(186);
     auto *listLayout=new QVBoxLayout(browser); listLayout->setSpacing(2); listLayout->setContentsMargins(5,5,4,5);
     auto *heading=new QLabel("Objekte"); heading->setObjectName("objectHeading"); listLayout->addWidget(heading);
@@ -218,17 +230,17 @@ Window::Window() {
             return GeometryEdit{GeometryPose(result.model),result.model,result.detached};
         });
     });
-    connect(viewport,&Viewport::translateObject,this,[this](int id,QVector3D delta){
+    connect(viewport,&Viewport::transformObject,this,[this](int id,PartTransform delta){
         if(busy || history.empty()) return;
         auto pose=history.current().geometry;
-        QMatrix4x4 translation; translation.translate(delta);
         auto &transform=pose.transforms[id];
-        transform.matrix=translation*transform.matrix;
-        if(transform.matrix.isIdentity()) pose.transforms.remove(id);
+        transform.matrix=delta.matrix*transform.matrix;
+        transform.rotation=(delta.rotation*transform.rotation).normalized();
+        if(transform.matrix.isIdentity() && transform.rotation.isIdentity()) pose.transforms.remove(id);
         editModel([pose,id]{return GeometryEdit{pose,pose.materialize(),id};});
     });
     auto toggleTool=[=,this](QToolButton *button,EditTool type,bool on) {
-        if(on) for(auto *other:{select,cut,move}) if(other!=button) other->setChecked(false);
+        if(on) for(auto *other:{select,cut,move,rotate,scaleTool}) if(other!=button) other->setChecked(false);
         viewport->setTool(on?type:EditTool::None);
         bool cutting=cut->isChecked(); cutPanel->setVisible(cutting);
         if(cutting) {
@@ -240,6 +252,8 @@ Window::Window() {
     connect(select,&QToolButton::toggled,this,[=](bool on){toggleTool(select,EditTool::Select,on);});
     connect(cut,&QToolButton::toggled,this,[=](bool on){toggleTool(cut,EditTool::Cut,on);});
     connect(move,&QToolButton::toggled,this,[=](bool on){toggleTool(move,EditTool::Move,on);});
+    connect(rotate,&QToolButton::toggled,this,[=](bool on){toggleTool(rotate,EditTool::Rotate,on);});
+    connect(scaleTool,&QToolButton::toggled,this,[=](bool on){toggleTool(scaleTool,EditTool::Scale,on);});
     auto *fine=new SelectionPanel(viewport);
     connect(select,&QToolButton::toggled,adjust,&QWidget::setVisible);
     connect(select,&QToolButton::toggled,this,[adjust](bool on){if(!on) adjust->setChecked(false);});
@@ -290,10 +304,10 @@ Window::Window() {
         QWidget#shell {background:#69696b;}
         QWidget#title {background:#202124;}
         QWidget#toolRail {background:#242528; border-right:1px solid #64656a;}
-        QToolButton#selectionTool,QToolButton#cutTool,QToolButton#moveTool {background:transparent; color:white; border:1px solid transparent; border-radius:5px; font:12px Arial;}
+        QToolButton#selectionTool,QToolButton#cutTool,QToolButton#moveTool,QToolButton#rotateTool,QToolButton#scaleTool {background:transparent; color:white; border:1px solid transparent; border-radius:5px; font:12px Arial;}
         QToolButton#selectionSettings {background:#28292c;border:1px solid #686a70;border-radius:4px;}
-        QToolButton#selectionTool:hover,QToolButton#cutTool:hover,QToolButton#moveTool:hover {background:#35383b;}
-        QToolButton#selectionTool:checked,QToolButton#cutTool:checked,QToolButton#moveTool:checked {background:#087afa; border-color:#3895ff;}
+        QToolButton#selectionTool:hover,QToolButton#cutTool:hover,QToolButton#moveTool:hover,QToolButton#rotateTool:hover,QToolButton#scaleTool:hover {background:#35383b;}
+        QToolButton#selectionTool:checked,QToolButton#cutTool:checked,QToolButton#moveTool:checked,QToolButton#rotateTool:checked,QToolButton#scaleTool:checked {background:#087afa; border-color:#3895ff;}
         QWidget#objectBrowser {background:#242528;border-left:1px solid #505357;}
         QLabel#objectHeading {font:14px Arial;padding:6px;color:#d9dcdf;}
         QListWidget#objects {background:transparent;border:0;color:#d8dade;font:12px Arial;outline:0;}
@@ -410,7 +424,7 @@ void Window::processHistory() {
     for(int direction:pendingHistory)
         target=std::clamp(target+direction,0,history.last());
     pendingHistory.clear();
-    viewport->cancelTranslation();
+    viewport->cancelTransform();
     if(target==history.index()) return;
     const auto &pose=history.at(target).geometry;
     if(pose==history.current().geometry) {
@@ -430,7 +444,7 @@ void Window::editModel(std::function<GeometryEdit()> operation,int historyIndex)
         auto edited=job->result(); job->deleteLater();
         if(!edited.error.isEmpty()) {
             pendingHistory.clear(); changingGeometry=false; setBusy(false);
-            viewport->cancelTranslation(); QMessageBox::warning(this,"Modell bearbeiten",edited.error); return;
+            viewport->cancelTransform(); QMessageBox::warning(this,"Modell bearbeiten",edited.error); return;
         }
         model=edited.result.model;
         viewport->setModel(model,edited.topology,true);

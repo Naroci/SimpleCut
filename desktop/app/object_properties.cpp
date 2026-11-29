@@ -90,20 +90,37 @@ void ObjectProperties::setObject(const Part *part,const QString &path) {
     }
     std::sort(points.begin(),points.end());
     const auto pointCount=std::unique(points.begin(),points.end())-points.begin();
-    center=lo*.5f+hi*.5f;
-    auto size=hi-lo;
-    centimetres=std::max({size.x(),size.y(),size.z()})>=100.f;
     name->setText(part->name); name->setToolTip(part->name);
-    setOffset({});
-    dimensions->setText(caption("Maße")+length(size.x())+" × "+length(size.y())+" × "+length(size.z())
-                        +" "+unit()+"&emsp;&emsp;"+caption("Rotation")+vectorText("0°","0°","0°"));
-    dimensions->setToolTip("Maße entlang der Weltachsen X, Y und Z. Die Objektrotation ist beim Import von OBJ und STL auf 0° gesetzt.");
+    setMeasurements(lo,hi,part->orientation);
+    dimensions->setToolTip("Maße entlang der Weltachsen. Rotation relativ zur importierten Ausrichtung.");
     position->setToolTip("Mitte der Objektbegrenzung in Weltkoordinaten");
     counts=german.toString(qlonglong(pointCount))+" Punkte   ·   "+german.toString(qulonglong(part->triangleIndexCount/3))+" Dreiecke";
     material=part->materialColor;
     updateMaterial();
     source->setText(QFileInfo(path).fileName()+"   ·   1 Modelleinheit = 1 mm");
     source->setToolTip(path);
+}
+void ObjectProperties::previewTransform(const Part &part,const PartTransform &delta) {
+    if(part.positions.empty()) return;
+    auto lo=delta.matrix.map(part.positions.front()),hi=lo;
+    for(const auto &point:part.positions) {
+        const auto p=delta.matrix.map(point);
+        for(int a=0;a<3;++a) {lo[a]=std::min(lo[a],p[a]); hi[a]=std::max(hi[a],p[a]);}
+    }
+    setMeasurements(lo,hi,(delta.rotation*part.orientation).normalized());
+}
+void ObjectProperties::setMeasurements(QVector3D lo,QVector3D hi,QQuaternion orientation) {
+    center=lo*.5f+hi*.5f;
+    const auto size=hi-lo;
+    centimetres=std::max({size.x(),size.y(),size.z()})>=100.f;
+    setOffset({});
+    auto degrees=[](float value) {
+        if(std::abs(value)<.05f) return QString("0°");
+        return german.toString(double(value),'f',1)+QStringLiteral("°");
+    };
+    const auto angles=orientation.toEulerAngles();
+    dimensions->setText(caption("Maße")+length(size.x())+" × "+length(size.y())+" × "+length(size.z())
+        +" "+unit()+"&emsp;&emsp;"+caption("Rotation")+vectorText(degrees(angles.x()),degrees(angles.y()),degrees(angles.z())));
 }
 void ObjectProperties::setOffset(QVector3D delta) {
     auto p=center+delta;

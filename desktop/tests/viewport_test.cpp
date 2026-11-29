@@ -476,6 +476,47 @@ private slots:
         history.reset(state);
         QCOMPARE(history.index(),0); QCOMPARE(history.last(),0);
     }
+    void transformedObjectExport() {
+        auto base=std::make_shared<sc::Model>();
+        sc::Part part;
+        part.name="Panzer";
+        part.positions={{2,0,1},{4,1,1},{2,2,3}};
+        const auto faceNormal=QVector3D::normal(part.positions[0],part.positions[1],part.positions[2]);
+        part.normals.assign(3,faceNormal);
+        part.faceSizes={3}; part.corners={0,1,2};
+        sc::appendPart(*base,part,{0,1,2});
+        part.name="Koerper";
+        sc::appendPart(*base,part,{0,1,2});
+
+        sc::GeometryPose pose(base);
+        auto &delta=pose.transforms[0];
+        const QVector3D pivot(3,1,2);
+        delta.rotation=QQuaternion::fromAxisAndAngle({0,0,1},90);
+        delta.matrix.translate(pivot);
+        delta.matrix.scale(2,3,.75f);
+        delta.matrix.rotate(delta.rotation);
+        delta.matrix.translate(-pivot);
+        auto object=pose.materialize();
+        const auto &changed=object->parts[0];
+        QCOMPARE(object->parts[1].positions,base->parts[1].positions);
+        QCOMPARE(changed.orientation,delta.rotation);
+        for(size_t i=0;i<3;++i) {
+            const auto v=part.positions[i]-pivot;
+            const auto expected=pivot+QVector3D(-2*v.y(),3*v.x(),.75f*v.z());
+            QVERIFY((changed.positions[i]-expected).length()<1e-5f);
+        }
+        const auto normal=QVector3D::normal(changed.positions[0],changed.positions[1],changed.positions[2]);
+        QVERIFY((normal-changed.normals[0]).length()<1e-5f);
+        QTemporaryDir dir;
+        for(auto ext:{"obj","stl"}) {
+            const auto path=dir.filePath(QString("Transformiert.")+ext);
+            sc::writeModel(*object,path);
+            auto saved=sc::readModel(path);
+            QCOMPARE(saved->triangles.size(),6U);
+            for(const auto &v:changed.positions)
+                QVERIFY(std::ranges::any_of(saved->vertices,[v](auto &point){return (point.position-v).length()<1e-5f;}));
+        }
+    }
     void splitAndMoveObjects() {
         sc::Window window;
         window.findChild<QToolButton*>("propertiesToggle")->setChecked(false);
@@ -583,6 +624,77 @@ private slots:
         QCOMPARE(dimensions->text(),initialDimensions);
         auto dir=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
         if(!dir.isEmpty()) QVERIFY(window.grab().save(QDir(dir).filePath("bewegen-quad.png")));
+        // Exercise every viewport through its actual handles. Undo each gesture
+        // before the next to keep a known world-space pivot and reference camera.
+        QSignalSpy transformed(view,&sc::Viewport::transformObject);
+        for(auto shape:{sc::HandleShape::Ring,sc::HandleShape::Block}) {
+            click(shape==sc::HandleShape::Ring?"rotateTool":"scaleTool");
+            for(int pane:{0,1,2,3,-1}) {
+                const bool singlePane=pane<0;
+                if(singlePane) QTest::mouseClick(window.findChild<QPushButton*>("single"),Qt::LeftButton);
+                auto camera=perspective;
+                if(!singlePane && pane!=1) {
+                    camera.orthographic=true;
+                    camera.pitch=pane==0?90:0;
+                    camera.yaw=pane==3?90:0;
+                }
+                const int w=view->width()/2,h=view->height()/2;
+                const QRect bounds=singlePane ? view->rect() :
+                    QRect(pane%2?w:0,pane/2?h:0,pane%2?view->width()-w:w,pane/2?view->height()-h:h);
+                sc::MoveGizmo gizmo(camera,bounds,(pivot-center)*scale,scale,shape);
+                const int axis=singlePane ? (shape==sc::HandleShape::Ring?2:3) : pane%3;
+                QPoint start,end;
+                if(shape==sc::HandleShape::Block) {
+                    start=axis==3?gizmo.origin.toPoint():gizmo.tips[axis].toPoint();
+                    end=start+(axis==3?QPoint(18,-18):((gizmo.tips[axis]-gizmo.origin)*.4).toPoint());
+                } else {
+                    bool found=false;
+                    const QPoint drag(16,11);
+                    for(int y=-80;y<=80 && !found;y+=2) for(int x=-80;x<=80 && !found;x+=2) {
+                        QPoint candidate=gizmo.origin.toPoint()+QPoint(x,y);
+                        if(!bounds.contains(candidate) || gizmo.hit(candidate)!=axis) continue;
+                        if(std::abs(gizmo.rotationDegrees(axis,candidate,candidate+drag))<8) continue;
+                        start=candidate; end=start+drag; found=true;
+                    }
+                    QVERIFY(found);
+                }
+                QCOMPARE(gizmo.hit(start),axis);
+                const int before=transformed.size();
+                QTest::mousePress(view,Qt::LeftButton,{},start);
+                QTest::mouseMove(view,end);
+                QVERIFY(dimensions->text()!=initialDimensions);
+                if(pane==0) {
+                    QTest::keyClick(view,Qt::Key_Escape);
+                    QTest::mouseRelease(view,Qt::LeftButton,{},end);
+                    QCOMPARE(transformed.size(),before);
+                    QCOMPARE(dimensions->text(),initialDimensions);
+                    QTest::mousePress(view,Qt::LeftButton,{},start);
+                    QTest::mouseMove(view,end);
+                }
+                QTest::mouseRelease(view,Qt::LeftButton,{},end);
+                QCOMPARE(transformed.size(),before+1);
+                QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
+                const auto accepted=dimensions->text();
+                QVERIFY(accepted!=initialDimensions);
+                if(!dir.isEmpty() && (pane==3 || singlePane)) {
+                    const auto file=QString(shape==sc::HandleShape::Ring?"drehen-":"skalieren-")+
+                        (singlePane?"einzel.png":"quad.png");
+                    QApplication::processEvents();
+                    QVERIFY(window.grab().save(QDir(dir).filePath(file)));
+                }
+                QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
+                QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
+                QCOMPARE(dimensions->text(),initialDimensions);
+                if(singlePane) {
+                    QTest::keyClick(&window,Qt::Key_Y,Qt::ControlModifier);
+                    QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
+                    QCOMPARE(dimensions->text(),accepted);
+                    QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
+                    QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
+                    QTest::mouseClick(window.findChild<QPushButton*>("quad"),Qt::LeftButton);
+                }
+            }
+        }
         auto *toggle=window.findChild<QToolButton*>("propertiesToggle");
         QTest::mouseClick(toggle,Qt::LeftButton);
         QVERIFY(position->isVisible());

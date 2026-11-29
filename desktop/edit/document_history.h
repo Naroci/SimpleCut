@@ -14,8 +14,8 @@ struct SelectionBookmark {
     bool operator==(const SelectionBookmark &) const = default;
 };
 
-// Moves within one mesh revision share its immutable geometry; storing absolute
-// offsets also makes repeated undo/redo independent of floating-point inverses.
+// Each pose keeps an absolute per-object transform on the immutable mesh revision.
+// Undo/redo restores the pose directly, including after non-uniform world scaling.
 struct GeometryPose {
     std::shared_ptr<const Model> base;
     QMap<int,PartTransform> transforms;

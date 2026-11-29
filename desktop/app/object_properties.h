@@ -9,6 +9,7 @@ class ObjectProperties final : public QWidget {
 public:
     explicit ObjectProperties(const QIcon &cube,QWidget *parent=nullptr);
     void setObject(const Part *part,const QString &path);
+    void previewTransform(const Part &part,const PartTransform &delta);
     void setOffset(QVector3D delta);
     void setBaseColor(std::optional<QColor> color);
 private:
@@ -20,6 +21,7 @@ private:
     bool centimetres=false;
     QString length(float value) const;
     QString unit() const;
+    void setMeasurements(QVector3D lo,QVector3D hi,QQuaternion orientation);
     void updateMaterial();
 };
 }
