@@ -113,6 +113,8 @@ struct Viewport::Gpu {
     struct Highlight {
         std::unique_ptr<QRhiBuffer> indices, outlineEdges;
         int indexCount=0, outlineCount=0, boundaryCount=0;
+        bool fullModel=false;
+        std::vector<QVector4D> views;
     } selection, change, hover;
     std::unique_ptr<QRhiShaderResourceBindings> bindings;
     std::unique_ptr<QRhiGraphicsPipeline> surface, grid, wire, depthOnly, hiddenOutline, visibleOutline, stencilMask, hiddenRim, visibleRim;
@@ -314,9 +316,26 @@ void Viewport::render(QRhiCommandBuffer *cb) {
         }
         batch->uploadStaticBuffer(gpu->vertices.get(),quint32(objectBase*sizeof(Vertex)),quint32(vertices.size()*sizeof(Vertex)),vertices.data());
     }
-    auto uploadHighlight=[&](Gpu::Highlight &layer,std::span<const int> faces) {
-        layer.indexCount=layer.outlineCount=layer.boundaryCount=0;
-        if(faces.empty() || !topology || !gpu->indices) return;
+    auto uploadHighlight=[&](Gpu::Highlight &layer,std::span<const int> faces,bool dirty,bool transformed) {
+        if(!dirty && layer.views.empty()) return;
+        std::vector<QVector4D> views;
+        if(faces.size()>=32768) {
+            QMatrix4x4 inverse;
+            if(transformed && !previewTransform.matrix.isIdentity()) {
+                QMatrix4x4 local; local.scale(scale); local.translate(-center);
+                local*=previewTransform.matrix; local.translate(center); local.scale(1.f/scale);
+                inverse=local.inverted();
+            }
+            for(int i=0;i<4;++i) if(quad || i==1) {
+                const auto &c=cameras[i];
+                views.push_back(inverse*(c.orthographic ? QVector4D(c.backward(),0) :
+                        QVector4D(c.target+c.backward()*c.distance,1)));
+            }
+        }
+        if(!dirty && views==layer.views) return;
+        layer.views=std::move(views);
+        layer.outlineCount=layer.boundaryCount=0;
+        if(faces.empty() || !topology || !gpu->indices) {layer.indexCount=0;layer.fullModel=false;return;}
         auto uploadBuffer=[&](auto &buffer,QRhiBuffer::UsageFlags type,const auto &data) {
             size_t bytes=data.size()*sizeof(data.front());
             if(!bytes || bytes>INT_MAX) return false;
@@ -327,34 +346,36 @@ void Viewport::render(QRhiCommandBuffer *cb) {
             batch->updateDynamicBuffer(buffer.get(),0,int(bytes),data.data());
             return true;
         };
-        std::vector<uint32_t> indices;
-        indices.reserve(faces.size()*3);
-        for(int face:faces) {
-            auto first=model->triangles.begin()+size_t(face)*3;
-            indices.insert(indices.end(),first,first+3);
+        if(dirty) {
+            layer.fullModel=faces.size()==model->triangles.size()/3;
+            layer.indexCount=int(faces.size()*3);
+            if(!layer.fullModel) {
+                std::vector<uint32_t> indices;
+                indices.reserve(faces.size()*3);
+                for(int face:faces) {
+                    auto first=model->triangles.begin()+size_t(face)*3;
+                    indices.insert(indices.end(),first,first+3);
+                }
+                if(!uploadBuffer(layer.indices,QRhiBuffer::IndexBuffer,indices)) {
+                    layer.indexCount=0;
+                    emit graphicsError("The selection exceeds the available graphics memory."); return;
+                }
+            }
         }
-        if(!uploadBuffer(layer.indices,QRhiBuffer::IndexBuffer,indices)) {
-            emit graphicsError("The selection exceeds the available graphics memory."); return;
-        }
-        layer.indexCount=int(indices.size());
-        auto outline=topology->outline(faces);
+        auto outline=topology->outline(faces,layer.views);
         if(uploadBuffer(layer.outlineEdges,QRhiBuffer::VertexBuffer,outline.edges)) {
             layer.outlineCount=int(outline.edges.size());
             layer.boundaryCount=outline.boundaryCount;
         }
     };
-    if(selectionDirty) {
-        selectionDirty=false;
-        if(plane) uploadHighlight(gpu->selection,planeFaces);
-        else if((transformsObject(tool) || objectFocused) && object>=0) uploadHighlight(gpu->selection,objectFaces);
-        else if(selecting || tool==EditTool::Cut) uploadHighlight(gpu->selection,(committed || showingEdit) ? edit.faces : checkedPreview);
-        else uploadHighlight(gpu->selection,{});
-    }
-    if(hoverDirty) {hoverDirty=false; uploadHighlight(gpu->hover,listFaces);}
-    if(changeDirty) {
-        changeDirty=false;
-        uploadHighlight(gpu->change,changeFaces);
-    }
+    std::span<const int> highlighted;
+    if(plane) highlighted=planeFaces;
+    else if((transformsObject(tool) || objectFocused) && object>=0) highlighted=objectFaces;
+    else if(selecting || tool==EditTool::Cut) highlighted=(committed || showingEdit) ? edit.faces : checkedPreview;
+    uploadHighlight(gpu->selection,highlighted,selectionDirty,true);
+    uploadHighlight(gpu->hover,listFaces,hoverDirty,listHover==object);
+    uploadHighlight(gpu->change,changeFaces,changeDirty,false);
+    selectionDirty=hoverDirty=changeDirty=false;
     const float phase=committed && !plane ? float(dashClock.elapsed()%650)/650.f : 0.f;
     const auto px=renderTarget()->pixelSize();
     for (int i=0;i<4;++i) {
@@ -431,23 +452,24 @@ void Viewport::render(QRhiCommandBuffer *cb) {
         if (gpu->edges && model && appearance.wireframe) {
             bind(gpu->wire.get(),gpu->vertices.get(),gpu->edges.get());
             cb->drawIndexed(quint32(model->edges.size()));
-        } else if (gpu->indices && model) {
+        } else if (gpu->indices && model && !gpu->selection.fullModel) {
             bind(gpu->surface.get(),gpu->vertices.get(),gpu->indices.get());
             cb->drawIndexed(quint32(model->triangles.size()));
         }
-        if(appearance.wireframe && gpu->selection.indexCount) {
+        if(appearance.wireframe && gpu->selection.indexCount && !gpu->selection.fullModel) {
             bind(gpu->depthOnly.get(),gpu->vertices.get(),gpu->indices.get());
             cb->drawIndexed(quint32(model->triangles.size()));
         }
         auto drawHighlight=[&](const Gpu::Highlight &layer,int group,int stencil) {
             if(!layer.indexCount) return;
+            auto *indices=layer.fullModel ? gpu->indices.get() : layer.indices.get();
             if(group!=28) {
-                bind(gpu->surface.get(),gpu->vertices.get(),layer.indices.get(),group);
+                bind(gpu->surface.get(),gpu->vertices.get(),indices,group);
                 cb->drawIndexed(layer.indexCount);
             }
             int rimCount=layer.outlineCount-layer.boundaryCount;
             if(rimCount) {
-                bind(gpu->stencilMask.get(),gpu->vertices.get(),layer.indices.get(),group);
+                bind(gpu->stencilMask.get(),gpu->vertices.get(),indices,group);
                 cb->setStencilRef(stencil);
                 cb->drawIndexed(layer.indexCount);
             }
@@ -547,6 +569,7 @@ bool Viewport::apply(const NavigationAction &action,int pane) {
     syncSides(pane); update(); return true;
 }
 void Viewport::clearHover() {
+    ++partRevision; partInputs.clear(); runningClick=false; clearAfterPartInput=false;
     clearChange();
     showingEdit=false; wheelAdjusted=false; hovered=-1; checkedPreview.clear(); preview={}; previewCount=0; scrollRemainder=0;
     selectionDirty=true; update();
@@ -577,13 +600,14 @@ void Viewport::activateObject(int id,bool focus) {
         // Restore the source mesh before drawing a different active object.
         upload=true; moveDirty=false;
     }
-    object=id; objectFocused=focus && id>=0; objectFaces=facesOf(id); objectBase=0;
-    if(id>=0 && !model->parts[id].positions.empty()) {
-        for(int i=0;i<id;++i) objectBase+=model->parts[i].positions.size();
-        const auto &pts=model->parts[id].positions;
-        auto lo=pts.front(),hi=lo;
-        for(auto &p:pts) for(int a=0;a<3;++a) {lo[a]=std::min(lo[a],p[a]);hi[a]=std::max(hi[a],p[a]);}
-        pivot=(lo+hi)*.5f;
+    object=id; objectFocused=focus && id>=0;
+    if(changed) {
+        objectFaces=facesOf(id); objectBase=0;
+        if(id>=0) {
+            for(int i=0;i<id;++i) objectBase+=model->parts[i].positions.size();
+            const auto metrics=activeMetrics();
+            pivot=(metrics.minimum+metrics.maximum)*.5f;
+        }
     }
     selectionDirty=true; overlay->update(); update();
     if(changed) emit activeObjectChanged(id);
@@ -689,7 +713,8 @@ void Viewport::rememberPreview() {
     if(edit.seed!=hovered) edit={};
     edit.seed=hovered; edit.count=previewCount;
     edit.region=preview; edit.faces=checkedPreview;
-    std::sort(edit.faces.begin(),edit.faces.end());
+    if(edit.faces.size()==model->triangles.size()/3) std::iota(edit.faces.begin(),edit.faces.end(),0);
+    else std::sort(edit.faces.begin(),edit.faces.end());
 }
 
 void Viewport::restorePreview() {
@@ -703,50 +728,6 @@ void Viewport::clearChange() {
     changeHit=-1; changeCount=0; changeScroll=0; changeWheelAnchor.reset();
     changeRegion={}; changeFaces.clear(); changeDirty=true;
     overlay->update(); update();
-}
-
-void Viewport::refreshChangeFaces() {
-    if(changeMode==SelectionChange::Add) {
-        changeFaces=topology->checkedFaces(changeRegion,changeCount);
-        std::erase_if(changeFaces,[&](int id){return std::binary_search(edit.faces.begin(),edit.faces.end(),id);});
-    } else {
-        changeFaces.assign(changeRegion.faces.begin(),changeRegion.faces.begin()+changeCount);
-    }
-    changeDirty=true; update();
-}
-
-void Viewport::previewChange(QPointF pos,SelectionChange mode) {
-    if(!committed || !topology) mode=SelectionChange::None;
-    if(mode!=changeMode) {
-        clearChange();
-        changeMode=mode; overlay->update();
-    }
-    if(mode==SelectionChange::None) return;
-    int face=hitAt(pos);
-    if(face==changeHit) return;
-    if(changeWheelAnchor && (pos-*changeWheelAnchor).manhattanLength()<5 &&
-       std::find(changeFaces.begin(),changeFaces.end(),face)!=changeFaces.end()) return;
-    changeHit=face; changeScroll=0; changeWheelAnchor.reset();
-    bool selected=std::binary_search(edit.faces.begin(),edit.faces.end(),face);
-    changeRegion={};
-    if(face>=0 && !selected && mode==SelectionChange::Add) {
-        changeRegion=topology->region(face,selectionOptions);
-        if(edit.excluded.contains(face)) {
-            // Offer the connected piece previously removed under the pointer
-            // first. Further wheel steps can grow beyond that piece.
-            std::vector<int> excluded(edit.excluded.begin(),edit.excluded.end());
-            auto patch=topology->removalRegion(excluded,face,face,{}).faces;
-            std::unordered_set<int> patchIds(patch.begin(),patch.end());
-            changeRegion.suggested=int(patch.size());
-            for(int id:changeRegion.faces) if(!patchIds.contains(id)) patch.push_back(id);
-            changeRegion.faces=std::move(patch);
-            changeRegion.buildStops();
-        }
-    }
-    if(selected && mode==SelectionChange::Remove)
-        changeRegion=topology->removalRegion(edit.faces,face,edit.seed,edit.region);
-    changeCount=changeRegion.suggested;
-    refreshChangeFaces();
 }
 
 void Viewport::applyChange() {
@@ -777,39 +758,9 @@ void Viewport::applyChange() {
     emit selectionCommitted();
 }
 
-// A confirmed part stays pinned while the pointer moves. Start a new
-// proposal only on a deliberate click or wheel action outside that part.
-void Viewport::prepareClickOrScroll(QPointF pos) {
-    clearChange();
-    int face=hitAt(pos);
-    if(committed && (std::binary_search(edit.faces.begin(),edit.faces.end(),face) ||
-                     edit.excluded.contains(face))) {
-        if(hovered!=edit.seed) restorePreview();
-        showingEdit=true;
-    } else {
-        committed=false;
-        hover(pos);
-    }
-}
-
 void Viewport::hover(QPointF pos) {
-    if(!selecting || !topology || committed || lineSelection) return;
-    int face=hitAt(pos);
-    if(!edit.excluded.empty() && (edit.excluded.contains(face) ||
-            std::binary_search(edit.faces.begin(),edit.faces.end(),face))) {
-        if(!showingEdit || hovered!=edit.seed) {
-            restorePreview(); showingEdit=true; selectionDirty=true; update();
-        }
-        return;
-    }
-    if(showingEdit) { showingEdit=false; selectionDirty=true; update(); }
-    if(face==hovered) return;
-    if(wheelAdjusted && face>=0 && (pos-wheelAnchor).manhattanLength()<5 &&
-       std::find(preview.faces.begin(),preview.faces.begin()+previewCount,face)!=preview.faces.begin()+previewCount) return;
-    wheelAdjusted=false;
-    hovered=face; preview=topology->region(face,selectionOptions); previewCount=preview.suggested;
-    checkedPreview=topology->checkedFaces(preview,previewCount);
-    scrollRemainder=0; selectionDirty=true; update();
+    if(selecting && topology && !lineSelection && !committed)
+        queuePartInput(pos,hitAt(pos),SelectionChange::None);
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
     if(drag==Drag::Transform || drag==Drag::DrawLine || drag==Drag::MovePlane || drag==Drag::RotatePlane) {
@@ -826,22 +777,15 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
     }
     if(selecting && lineSelection && topology && dragButton==Qt::LeftButton &&
        (plane || e->modifiers()==Qt::NoModifier)) {
-        if(!plane) { drag=Drag::DrawLine; clearChange(); }
+        if(!plane) { drag=Drag::DrawLine; clearHover(); }
         else if(!beginPlaneEdit(e->position())) { updatePlaneSide(e->position()); commitHalf(); }
         overlay->update(); e->accept(); return;
     }
     auto mode=changeFor(e->modifiers());
-    if(selecting && committed && dragButton==Qt::LeftButton && mode!=SelectionChange::None) {
-        previewChange(e->position(),mode);
-        applyChange();
+    if(selecting && dragButton==Qt::LeftButton &&
+       (e->modifiers()==Qt::NoModifier || mode!=SelectionChange::None)) {
+        queuePartInput(e->position(),hitAt(e->position()),mode,0,true);
         dragButton=Qt::NoButton; e->accept(); return;
-    }
-    if(selecting && dragButton==Qt::LeftButton && e->modifiers()==Qt::NoModifier) {
-        objectFocused=false; prepareClickOrScroll(e->position());
-        activateObject(partAtFace(hovered),false);
-        rememberPreview(); committed=!edit.faces.empty();
-        emit selectionCommitted();
-        selectionDirty=true; update(); e->accept(); return;
     }
     if(selecting) clearHover();
     auto event=Navigation::button(dragButton);
@@ -908,8 +852,8 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     if (drag==Drag::None) {
         active=paneAt(pos);
         auto mode=changeFor(e->modifiers());
-        if(selecting && committed && mode!=SelectionChange::None) previewChange(pos,mode);
-        else { clearChange(); hover(pos); }
+        if(selecting && (mode!=SelectionChange::None || changeMode!=SelectionChange::None || (!committed && !lineSelection)))
+            queuePartInput(pos,hitAt(pos),mode);
         return;
     }
     auto &c=cameras[dragPane];
@@ -945,48 +889,11 @@ void Viewport::wheelEvent(QWheelEvent *e) {
     active=paneAt(e->position());
     const float steps=e->pixelDelta().y() ? e->pixelDelta().y()/48.f : e->angleDelta().y()/120.f;
     auto mode=changeFor(e->modifiers());
-    if(selecting && !plane && committed && mode!=SelectionChange::None) {
-        previewChange(e->position(),mode);
-        if(changeCount>0) {
-            changeScroll+=steps;
-            int ticks=int(changeScroll);
-            changeScroll-=ticks;
-            for(int j=0;j<std::abs(ticks);++j) {
-                if(ticks>0 && mode==SelectionChange::Add && changeCount==int(changeRegion.faces.size()))
-                    topology->extend(changeRegion,changeHit,selectionOptions);
-                changeCount=changeRegion.step(changeCount,ticks);
-            }
-            if(ticks) { changeWheelAnchor=e->position(); refreshChangeFaces(); }
-        }
-        e->accept(); return;
-    }
-    if(selecting && !lineSelection && e->modifiers()==Qt::NoModifier) {
-        objectFocused=false;
-        prepareClickOrScroll(e->position());
-        if(hovered>=0) {
-            scrollRemainder+=steps;
-            int ticks=int(scrollRemainder);
-            scrollRemainder-=ticks;
-            for(int j=0;j<std::abs(ticks);++j) {
-                if(ticks>0 && previewCount==int(preview.faces.size()))
-                    topology->extend(preview,hovered,selectionOptions);
-                previewCount=preview.step(previewCount,ticks);
-                wheelAdjusted=true; wheelAnchor=e->position();
-            }
-            if(ticks) {
-                committed=false;
-                checkedPreview=topology->checkedFaces(preview,previewCount);
-                if(hovered==edit.seed && !edit.excluded.empty())
-                    std::erase_if(checkedPreview,[&](int id){ return edit.excluded.contains(id); });
-                if(hovered==edit.seed && !edit.added.empty()) {
-                    checkedPreview.insert(checkedPreview.end(),edit.added.begin(),edit.added.end());
-                    std::sort(checkedPreview.begin(),checkedPreview.end());
-                    checkedPreview.erase(std::unique(checkedPreview.begin(),checkedPreview.end()),checkedPreview.end());
-                }
-                rememberPreview();
-            }
-            selectionDirty=true; update(); e->accept(); return;
-        }
+    if(selecting && !plane && ((committed && mode!=SelectionChange::None) ||
+                              (!lineSelection && e->modifiers()==Qt::NoModifier))) {
+        const auto face=hitAt(e->position());
+        queuePartInput(e->position(),face,mode,steps);
+        if(face>=0 || mode!=SelectionChange::None) {e->accept(); return;}
     }
     auto &c=cameras[active];
     auto pixels=e->pixelDelta();
@@ -1008,7 +915,13 @@ bool Viewport::event(QEvent *e) {
     if(e->type()==QEvent::FocusOut && (drag==Drag::DrawLine || drag==Drag::MovePlane || drag==Drag::RotatePlane))
         clearPlane();
     if(e->type()==QEvent::FocusOut && drag==Drag::Transform) cancelTransform();
-    if(e->type()==QEvent::Leave || e->type()==QEvent::FocusOut) clearHover();
+    if(e->type()==QEvent::Leave || e->type()==QEvent::FocusOut) {
+        // A pointer leaving the pane must not cancel a click already received.
+        if(runningClick || std::ranges::any_of(partInputs,[](const auto &input){return input.click;})) {
+            if(!partInputs.empty() && partInputs.back().hoverOnly()) partInputs.pop_back();
+            clearAfterPartInput=true;
+        } else clearHover();
+    }
     if (e->type()==QEvent::NativeGesture) {
         if(selecting) clearHover();
         auto *g=static_cast<QNativeGestureEvent*>(e);
@@ -1037,7 +950,8 @@ bool Viewport::handleModifierKey(QKeyEvent *e,bool pressed) {
     if(!e->isAutoRepeat()) {
         auto mods=e->modifiers();
         mods.setFlag(bit,pressed);
-        previewChange(mapFromGlobal(QCursor::pos()),changeFor(mods));
+        auto pos=mapFromGlobal(QCursor::pos());
+        queuePartInput(pos,hitAt(pos),changeFor(mods));
     }
     e->accept(); return true;
 }

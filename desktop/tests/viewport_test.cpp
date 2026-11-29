@@ -35,6 +35,67 @@
 
 class ViewTest : public QObject {
     Q_OBJECT
+    static void verifyDenseSelection(sc::Viewport *view,const QImage &image,const QString &name) {
+        // Hit a rendered surface in the perspective pane. Issue a burst
+        // without yielding so the final click lands while detection is busy.
+        const QRect pane=view->isQuad()
+            ? QRect(image.width()/2,0,image.width()/2,image.height()/2) : image.rect();
+        QPoint pixel;
+        for(int radius=0;pixel.isNull() && radius<pane.height()/2;radius+=3)
+            for(int dy=-radius;dy<=radius && pixel.isNull();dy+=3)
+                for(int dx:{-radius,radius}) {
+                    auto candidate=pane.center()+QPoint(dx,dy);
+                    if(pane.contains(candidate) && image.pixelColor(candidate).red()>140) {
+                        pixel=candidate; break;
+                    }
+                }
+        QVERIFY(!pixel.isNull());
+        QPoint hit(pixel.x()*view->width()/image.width(),pixel.y()*view->height()/image.height());
+        view->setSelectionTool(true);
+        QSignalSpy confirmed(view,&sc::Viewport::selectionCommitted);
+        QElapsedTimer selectionClock; selectionClock.start();
+        for(int dx=-15;dx<=0;++dx) {
+            auto pos=hit+QPoint(dx,0);
+            QMouseEvent move(QEvent::MouseMove,pos,view->mapToGlobal(pos),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(view,&move);
+        }
+        QWheelEvent shrink(hit,view->mapToGlobal(hit),{},QPoint(0,-120),Qt::NoButton,
+                           Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(view,&shrink);
+        QTest::mouseClick(view,Qt::LeftButton,Qt::NoModifier,hit,0);
+        QEvent leave(QEvent::Leave); QApplication::sendEvent(view,&leave);
+        const auto dispatchMs=selectionClock.elapsed();
+        QCOMPARE(confirmed.count(),0);
+        int selectionTicks=0;
+        QTimer pulse;
+        connect(&pulse,&QTimer::timeout,&pulse,[&]{++selectionTicks;});
+        pulse.start(20);
+        QTRY_COMPARE_WITH_TIMEOUT(confirmed.count(),1,60000);
+        QVERIFY(selectionTicks>0);
+        QVERIFY(!view->confirmedFaces().empty());
+        QVERIFY(std::ranges::is_sorted(view->confirmedFaces()));
+        qInfo().noquote()<<name<<"selected"<<view->confirmedFaces().size()<<"faces,"
+            <<dispatchMs<<"ms to dispatch pointer burst, wheel and click,"
+            <<selectionTicks<<"UI ticks before confirmation";
+        const size_t initial=view->confirmedFaces().size();
+#ifdef Q_OS_MACOS
+        auto subtract=Qt::ShiftModifier|Qt::MetaModifier;
+#else
+        auto subtract=Qt::ShiftModifier|Qt::ControlModifier;
+#endif
+        // Abandon an in-flight subtraction; the next tool session owns its result.
+        QTest::mouseClick(view,Qt::LeftButton,subtract,hit,0);
+        view->setSelectionTool(false);
+        view->setSelectionTool(true);
+        QTest::mouseClick(view,Qt::LeftButton,subtract,hit,0);
+        QTRY_COMPARE_WITH_TIMEOUT(confirmed.count(),2,60000);
+        const size_t reduced=view->confirmedFaces().size();
+        QVERIFY(reduced>0 && reduced<initial);
+        QTest::mouseClick(view,Qt::LeftButton,Qt::ShiftModifier,hit,0);
+        QTRY_COMPARE_WITH_TIMEOUT(confirmed.count(),3,60000);
+        QVERIFY(view->confirmedFaces().size()>reduced);
+        view->setSelectionTool(false);
+    }
 private slots:
     void blenderCameraReference() {
         // Blender 5.0.1, 1050px wide region. Measured with the actual user's keymap.
@@ -340,6 +401,23 @@ private slots:
         painter.end();
         auto dir=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
         if(!dir.isEmpty()) QVERIFY(comparison.save(QDir(dir).filePath("schulterschnitt-restkoerper.png")));
+    }
+
+    void denseOutlineKeepsEveryPaneSilhouette() {
+        sc::Model mesh;
+        sc::Part part;
+        part.positions={{0,0,0},{1,0,0},{0,1,0},{0,0,1}};
+        sc::appendPart(mesh,std::move(part),{0,1,2,0,2,3});
+        sc::MeshSelection index(mesh);
+        const std::array selected{0,1};
+        const QVector4D front(2,0,2,1),side(-1,0,1,0);
+        // A folded pair has four physical edges and one possible silhouette.
+        // A second pane can see the crease even while the first cannot.
+        const auto frontOnly=index.outline(selected,std::array{front});
+        QCOMPARE(frontOnly.boundaryCount,4);
+        QCOMPARE(frontOnly.edges.size(),4U);
+        QCOMPARE(index.outline(selected,std::array{side}).edges.size(),5U);
+        QCOMPARE(index.outline(selected,std::array{front,side}).edges.size(),5U);
     }
 
     void visibleAndOccludedCutLine() {
@@ -700,6 +778,8 @@ private slots:
             QVERIFY(surface>30);
             QVERIFY(visibleTicks>=2);
             qInfo().noquote()<<name<<clock.elapsed()<<"ms vom Öffnen bis zur gerenderten Ansicht,"<<visibleTicks<<"aktive UI-Takte";
+
+            verifyDenseSelection(view,image,name);
         }
     }
     void transformedObjectExport() {

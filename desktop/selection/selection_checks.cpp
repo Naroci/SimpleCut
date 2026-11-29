@@ -29,10 +29,32 @@ public:
         };
         height[source]=n;
         for(auto &e:graph[source]) if(e.capacity>eps) push(source,e,e.capacity);
+        // Initialize heights from the residual graph. Without global relabeling,
+        // excess can spend millions of local relabels circulating inside a plate.
+        auto relabel=[&] {
+            std::fill(height.begin(),height.end(),2*n);
+            std::fill(current.begin(),current.end(),0);
+            height[source]=n; height[sink]=0;
+            for(int root:{sink,source}) {
+                std::queue<int> wave; wave.push(root);
+                while(!wave.empty()) {
+                    int u=wave.front(); wave.pop();
+                    for(const auto &e:graph[u]) {
+                        if(height[e.next]!=2*n || graph[e.next][e.reverse].capacity<=eps) continue;
+                        height[e.next]=height[u]+1; wave.push(e.next);
+                    }
+                }
+            }
+        };
+        relabel();
+        size_t work=0, interval=0;
+        for(const auto &edges:graph) interval+=edges.size();
         while(!active.empty()) {
+            if(work>interval) {relabel(); work=0;}
             int u=active.front(); active.pop();
             while(excess[u]>eps) {
                 if(current[u]==int(graph[u].size())) {
+                    work+=graph[u].size();
                     int lowest=2*n;
                     for(auto &e:graph[u]) if(e.capacity>eps) lowest=std::min(lowest,height[e.next]);
                     if(lowest==2*n) break;
@@ -135,15 +157,31 @@ Region MeshSelection::seamRegion(int seed,const SelectionOptions &options) const
     return out;
 }
 
-SelectionOutline MeshSelection::outline(std::span<const int> selected) const {
-    std::vector<bool> inside(faces.size());
-    for(int i:selected) inside[i]=true;
+SelectionOutline MeshSelection::outline(std::span<const int> selected,std::span<const QVector4D> views) const {
+    // Cache the facing of each selected triangle once for up to four panes.
+    // Retain tangent faces conservatively; the shader still does its exact
+    // edge test in each pane. Physical cut boundaries are never culled.
+    Q_ASSERT(views.size()<=4);
+    constexpr unsigned absent=0x100;
+    std::vector<uint16_t> facing(faces.size(),absent);
+    for(int i:selected) {
+        unsigned mask=0;
+        for(size_t pane=0;pane<views.size();++pane) {
+            const auto &v=views[pane];
+            auto ray=v.toVector3D()-faces[i].center*v.w();
+            float sign=QVector3D::dotProduct(faces[i].normal,ray);
+            const float epsilon=1e-6f*(1+ray.lengthSquared());
+            if(sign>=-epsilon) mask|=1u<<pane;
+            if(sign<=epsilon) mask|=1u<<(pane+4);
+        }
+        facing[i]=uint16_t(mask);
+    }
     SelectionOutline outline;
     for(int i:selected) {
         const auto &f=faces[i];
         for(int k=0;k<3;++k) {
             int other=f.neighbors[k];
-            if(other>=0 && inside[other]) continue;
+            if(other>=0 && facing[other]!=absent) continue;
             outline.edges.push_back({points[f.points[k]],points[f.points[(k+1)%3]],{},{}});
         }
     }
@@ -154,7 +192,8 @@ SelectionOutline MeshSelection::outline(std::span<const int> selected) const {
         const auto &f=faces[i];
         for(int k=0;k<3;++k) {
             int other=f.neighbors[k];
-            if(other<i || !inside[other] || f.normal==faces[other].normal) continue;
+            if(other<i || facing[other]==absent || f.normal==faces[other].normal) continue;
+            if(!views.empty() && !(facing[i]&(facing[other]>>4)) && !(facing[other]&(facing[i]>>4))) continue;
             outline.edges.push_back({points[f.points[k]],points[f.points[(k+1)%3]],f.normal,faces[other].normal});
         }
     }
@@ -216,7 +255,7 @@ Region MeshSelection::removalRegion(const std::vector<int> &selected,int hit,int
 std::vector<int> MeshSelection::checkedFaces(const Region &region,int count) const {
     count=std::clamp(count,0,int(region.faces.size()));
     std::vector<int> selected(region.faces.begin(),region.faces.begin()+count);
-    if(!count) return selected;
+    if(!count || selected.size()==faces.size()) return selected;
     std::vector<bool> in(faces.size());
     QVector3D lo=faces[selected.front()].center,hi=lo;
     for(int i:selected) {

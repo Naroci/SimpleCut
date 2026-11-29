@@ -11,6 +11,7 @@
 #include <QVariantAnimation>
 #include <QRhiWidget>
 #include <array>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <unordered_set>
@@ -33,6 +34,7 @@ public:
     }
     SelectionBookmark selectionBookmark() const;
     void restoreSelection(const SelectionBookmark &state);
+    PartMetrics activeMetrics() const { return topology && object>=0 ? topology->partMetrics(object) : PartMetrics{}; }
     bool canCut() const;
     void selectObject(int id);
     void hoverObject(int id);
@@ -125,10 +127,22 @@ private:
     QElapsedTimer dashClock;
     QTimer dashFrame;
     void clearChange();
-    void previewChange(QPointF pos,SelectionChange mode);
-    void refreshChangeFaces();
+    struct PartInput {
+        QPointF pos;
+        int face;
+        SelectionChange mode;
+        float scroll;
+        bool click;
+        bool hoverOnly() const { return !click && scroll==0; }
+    };
+    std::deque<PartInput> partInputs;
+    quint64 partRevision=0;
+    bool computingPart=false, runningClick=false, clearAfterPartInput=false;
+    void queuePartInput(QPointF pos,int face,SelectionChange mode,float scroll=0,bool click=false);
+    void processPartInputs();
+    void preparePart(const PartInput &input);
+    void confirmPart(SelectionChange mode);
     bool handleModifierKey(QKeyEvent *event,bool pressed);
-    void prepareClickOrScroll(QPointF pos);
     int hitAt(QPointF pos) const;
     void rememberPreview();
     void restorePreview();

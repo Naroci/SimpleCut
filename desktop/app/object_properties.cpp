@@ -6,7 +6,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
-#include <array>
+#include "selection/mesh_selection.h"
 
 namespace sc {
 namespace {
@@ -65,7 +65,7 @@ ObjectProperties::ObjectProperties(const QIcon &cube,QWidget *parent):QWidget(pa
     connect(toggle,&QToolButton::toggled,this,[this,toggle](bool on){
         toggle->setArrowType(on?Qt::DownArrow:Qt::RightArrow); body->setVisible(on);
     });
-    setObject(nullptr,{});
+    setObject(nullptr,{},{});
 }
 
 QString ObjectProperties::unit() const { return centimetres ? "cm" : "mm"; }
@@ -77,24 +77,15 @@ QString ObjectProperties::length(float value) const {
     if(text.endsWith(english.decimalPoint())) text.chop(1);
     return text;
 }
-void ObjectProperties::setObject(const Part *part,const QString &path) {
+void ObjectProperties::setObject(const Part *part,const PartMetrics &metrics,const QString &path) {
     const bool valid=part && !part->positions.empty();
     details->setVisible(valid); empty->setVisible(!valid);
     if(!valid) return;
-    auto lo=part->positions.front(),hi=lo;
-    std::vector<std::array<float,3>> points;
-    points.reserve(part->positions.size());
-    for(auto p:part->positions) {
-        points.push_back({p.x(),p.y(),p.z()});
-        for(int a=0;a<3;++a) {lo[a]=std::min(lo[a],p[a]);hi[a]=std::max(hi[a],p[a]);}
-    }
-    std::sort(points.begin(),points.end());
-    const auto pointCount=std::unique(points.begin(),points.end())-points.begin();
     name->setText(part->name); name->setToolTip(part->name);
-    setMeasurements(lo,hi,part->orientation);
+    setMeasurements(metrics.minimum,metrics.maximum,part->orientation);
     dimensions->setToolTip("Dimensions along the world axes. Rotation is relative to the imported orientation.");
     position->setToolTip("Center of the object's bounding box in world coordinates");
-    counts=english.toString(qlonglong(pointCount))+" vertices   ·   "+english.toString(qulonglong(part->triangleIndexCount/3))+" triangles";
+    counts=english.toString(qlonglong(metrics.pointCount))+" vertices   ·   "+english.toString(qulonglong(part->triangleIndexCount/3))+" triangles";
     material=part->materialColor;
     updateMaterial();
     source->setText(QFileInfo(path).fileName()+"   ·   1 model unit = 1 mm");

@@ -22,12 +22,38 @@ MeshSelection::MeshSelection(const Model &model) {
     for (auto &v : model.vertices) points.push_back((v.position-center)*scale);
 
     // STL and OBJ normal seams can duplicate a vertex; weld for topology only.
-    std::map<std::array<float,3>,int> unique;
     std::vector<int> welded;
-    for (const auto &v : model.vertices) {
-        const auto p=v.position;
-        auto it=unique.try_emplace({p.x(),p.y(),p.z()},int(unique.size())).first;
-        welded.push_back(it->second);
+    welded.reserve(model.vertices.size());
+    size_t uniqueCount;
+    {
+        std::map<std::array<float,3>,int> unique;
+        for (const auto &v : model.vertices) {
+            const auto p=v.position;
+            auto it=unique.try_emplace({p.x(),p.y(),p.z()},int(unique.size())).first;
+            welded.push_back(it->second);
+        }
+        uniqueCount=unique.size();
+    }
+    // The renderer concatenates each part's positions. Reuse their welded IDs
+    // for exact property counts instead of sorting millions of points on click.
+    {
+        std::vector<int> lastPart(uniqueCount,-1);
+        size_t vertex=0;
+        for(int id=0;id<int(model.parts.size());++id) {
+            const auto &positions=model.parts[id].positions;
+            auto &part=metrics.emplace_back();
+            if(positions.empty()) continue;
+            part.minimum=part.maximum=positions.front();
+            for(const auto &position:positions) {
+                int &last=lastPart[welded[vertex++]];
+                if(last==id) continue;
+                last=id; ++part.pointCount;
+                for(int axis=0;axis<3;++axis) {
+                    part.minimum[axis]=std::min(part.minimum[axis],position[axis]);
+                    part.maximum[axis]=std::max(part.maximum[axis],position[axis]);
+                }
+            }
+        }
     }
     size_t corner=0;
     for (size_t p=0; p<model.parts.size(); ++p) {

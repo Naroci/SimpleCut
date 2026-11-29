@@ -32,9 +32,15 @@ struct SelectionOutline {
     int boundaryCount=0;
 };
 
+struct PartMetrics {
+    QVector3D minimum,maximum;
+    size_t pointCount=0;
+};
+
 class MeshSelection {
 public:
     explicit MeshSelection(const Model &model);
+    const PartMetrics &partMetrics(int id) const { return metrics.at(id); }
     // Ray in normalized viewport coordinates, independent of the render backend.
     int pick(QVector3D origin, QVector3D direction) const;
     // Triangle centroids and viewport planes share normalized document coordinates.
@@ -43,10 +49,13 @@ public:
     std::vector<int> checkedFaces(const Region &region,int count) const;
     Region removalRegion(const std::vector<int> &selected,int hit,int origin,
                                     const Region &proposal) const;
-    SelectionOutline outline(std::span<const int> selected) const;
+    // Homogeneous camera vectors in normalized mesh coordinates: w=1 for
+    // an eye position, w=0 for the direction toward an orthographic camera.
+    SelectionOutline outline(std::span<const int> selected,std::span<const QVector4D> views={}) const;
     void extend(Region &region,int seed,const SelectionOptions &options={}) const;
 
 private:
+    std::vector<PartMetrics> metrics;
     struct Face {
         std::array<int,3> points, neighbors{-1,-1,-1};
         QVector3D center, normal;
@@ -69,6 +78,7 @@ private:
     std::vector<int> snapToCreases(const std::vector<int> &members,const std::vector<int> &anchors,float width) const;
     Region seamRegion(int seed,const SelectionOptions &options) const;
     Region surfaceRegion(int seed,const SelectionOptions &options) const;
+    bool hasNearbyCenter(int node,int island,QVector3D center,float radiusSquared) const;
     void candidates(int node,QVector3D lo,QVector3D hi,std::vector<int> &result) const;
     void findNarrowCuts(int axis,int sign);
     std::vector<Cut> cuts;

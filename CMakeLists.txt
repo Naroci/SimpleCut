@@ -57,8 +57,8 @@ add_library(simplecut_io STATIC desktop/io/mesh_io.cpp desktop/io/export_scope.c
 target_link_libraries(simplecut_io PUBLIC simplecut_model PRIVATE assimp::assimp Qt6::CorePrivate)
 add_library(simplecut_appearance STATIC desktop/appearance/settings.cpp)
 target_link_libraries(simplecut_appearance PUBLIC simplecut_model)
-add_library(simplecut_view STATIC desktop/edit/document_history.cpp desktop/edit/model_edit.cpp desktop/edit/cut_caps.cpp desktop/selection/selection_checks.cpp desktop/selection/selection_features.cpp desktop/selection/mesh_selection.cpp desktop/viewport/camera.cpp desktop/viewport/move_gizmo.cpp desktop/viewport/line_selection.cpp desktop/viewport/viewport.cpp desktop/viewport/navigation.cpp)
-target_link_libraries(simplecut_view PUBLIC simplecut_model simplecut_appearance Qt6::Widgets PRIVATE Qt6::GuiPrivate)
+add_library(simplecut_view STATIC desktop/edit/document_history.cpp desktop/edit/model_edit.cpp desktop/edit/cut_caps.cpp desktop/selection/selection_checks.cpp desktop/selection/selection_features.cpp desktop/selection/mesh_selection.cpp desktop/viewport/camera.cpp desktop/viewport/move_gizmo.cpp desktop/viewport/part_preview.cpp desktop/viewport/line_selection.cpp desktop/viewport/viewport.cpp desktop/viewport/navigation.cpp)
+target_link_libraries(simplecut_view PUBLIC simplecut_model simplecut_appearance Qt6::Widgets PRIVATE Qt6::GuiPrivate Qt6::Concurrent)
 
 # qsb always runs on the build host, including Linux cross-builds.
 find_program(SIMPLECUT_QSB NAMES qsb qsb.exe

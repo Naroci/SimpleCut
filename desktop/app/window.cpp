@@ -213,7 +213,7 @@ Window::Window() {
     connect(objects,&QListWidget::itemClicked,this,[this](QListWidgetItem *item){viewport->selectObject(objects->row(item)); executeCut->setEnabled(viewport->canCut());});
     connect(objects,&QListWidget::itemActivated,this,[this](QListWidgetItem *item){viewport->selectObject(objects->row(item)); executeCut->setEnabled(viewport->canCut());});
     connect(viewport,&Viewport::activeObjectChanged,this,[this](int id){QSignalBlocker guard(objects); objects->setCurrentRow(id);
-        properties->setObject(model && id>=0 ? &model->parts.at(id) : nullptr,currentPath);});
+        properties->setObject(model && id>=0 ? &model->parts.at(id) : nullptr,viewport->activeMetrics(),currentPath);});
     connect(viewport,&Viewport::selectionCommitted,this,[this]{
         if(busy || applyingHistory || history.empty()) return;
         auto state=history.current();

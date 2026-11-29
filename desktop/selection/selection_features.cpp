@@ -216,6 +216,24 @@ void MeshSelection::candidates(int node,QVector3D lo,QVector3D hi,std::vector<in
     else { candidates(b.left,lo,hi,result); candidates(b.right,lo,hi,result); }
 }
 
+bool MeshSelection::hasNearbyCenter(int node,int island,QVector3D center,float radiusSquared) const {
+    const auto &box=tree[node];
+    float distanceSquared=0;
+    for(int axis=0;axis<3;++axis) {
+        const float delta=std::max({box.lo[axis]-center[axis],center[axis]-box.hi[axis],0.f});
+        distanceSquared+=delta*delta;
+    }
+    if(distanceSquared>radiusSquared) return false;
+    if(box.left>=0)
+        return hasNearbyCenter(box.left,island,center,radiusSquared) ||
+               hasNearbyCenter(box.right,island,center,radiusSquared);
+    for(int k=box.begin;k<box.end;++k) {
+        const int face=order[k];
+        if(islandOf[face]==island && (faces[face].center-center).lengthSquared()<=radiusSquared) return true;
+    }
+    return false;
+}
+
 void MeshSelection::extend(Region &region,int seed,const SelectionOptions &options) const {
     if(region.triedJoining || options.mode==DetectionMode::Island || !options.joinIslands || seed<0 || islands.size()<2) return;
     region.triedJoining=true;
@@ -327,12 +345,7 @@ void MeshSelection::extend(Region &region,int seed,const SelectionOptions &optio
         if(neighbors.contains(other)) continue;
         const auto &piece=islands[other];
         if((piece.hi-piece.lo).length()>1.35f*span) continue;
-        auto c=faces[i].center;
-        std::vector<int> local;
-        candidates(0,c-padding,c+padding,local);
-        for(int j:local) if(islandOf[j]==src && (faces[j].center-c).length()<=gap) {
-            neighbors.insert(other); break;
-        }
+        if(hasNearbyCenter(0,src,faces[i].center,gap*gap)) neighbors.insert(other);
     }
     for(int other:neighbors) {
         auto &members=islands[other].members;

@@ -85,13 +85,9 @@ void Viewport::finishLine(QPointF end) {
     // Keep the existing confirmed selection and active object until the user accepts.
     const auto &camera=cameras[dragPane];
     const auto pane=paneRect(dragPane,size());
-    const auto &pts=model->parts[part].positions;
-    if(pts.empty()) return;
-    auto low=pts.front(),high=low;
-    for(auto point:pts) for(int i=0;i<3;++i) {
-        low[i]=std::min(low[i],point[i]); high[i]=std::max(high[i],point[i]);
-    }
-    auto reference=((low+high)*.5f-center)*scale;
+    const auto &metrics=topology->partMetrics(part);
+    if(!metrics.pointCount) return;
+    auto reference=((metrics.minimum+metrics.maximum)*.5f-center)*scale;
     auto origin=atDepth(camera,pane,middle,reference);
     auto along=(atDepth(camera,pane,end,reference)-atDepth(camera,pane,dragStart,reference)).normalized();
     auto sight=camera.orthographic ? -camera.backward() : (origin-camera.target-camera.backward()*camera.distance).normalized();
