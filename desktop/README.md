@@ -2,6 +2,8 @@
 
 Eigenständiger C++20-Prototyp mit Qt 6.10.2 Widgets, QRhi und Assimp. Das Startmodell ist eine reduzierte und für den Viewer ausgerichtete Kopie des Grabensoldaten aus dem Projekt. Über **Öffnen**, den Systemkurzbefehl zum Öffnen, Drag-and-drop oder einen Dateipfad als erstes Startargument lassen sich eigene Modelle laden.
 
+[Bebilderte Schritt-für-Schritt-Anleitung am Schulterpanzer](../README.md#schritt-für-schritt-die-schulterplatte-abtrennen)
+
 ## Bedienung
 
 | Aktion | Belegung des enthaltenen Blender-Profils |
@@ -68,7 +70,7 @@ Der Abzug des Navigationsprofils benötigt Blenders initialisierte Fenster-Keyma
 - **FBX** schreibt eine binäre Szene mit statischen Meshes, Objektgrenzen und diffusen Materialfarben.
 - **BLEND** speichert eine bearbeitbare Blender-Szene mit Mesh-Objekten und Materialien. Dafür benötigt der Viewer lokal Blender ab 4.2. Er sucht in `PATH` sowie unter Windows und macOS im Standard-Installationsverzeichnis. Ein abweichender Programmpfad lässt sich über `SIMPLECUT_BLENDER` festlegen.
 
-Über **Exportieren**, **Strg+S** oder auf macOS **⌘S** den Exportdialog öffnen. Format, Dateinamen und Zielordner wählen und mit **Exportieren** bestätigen. Die Dateiendung folgt der Formatwahl. SimpleCut exportiert das gesamte geladene Modell. Bei STL- und OBJ-Quellen gilt für Zielformate mit Maßeinheiten ein Koordinatenschritt als ein Millimeter. Achsen und Maßstab werden für das Zielsystem umgerechnet. Vorhandene Materialfarben haben Vorrang vor der gewählten Grundfarbe. Die Vorschau für Shader, Beleuchtung und Wireframe bleibt auf den Viewport beschränkt.
+Über **Exportieren**, **Strg+S** oder auf macOS **⌘S** den Exportdialog öffnen. Format, Dateinamen und Zielordner wählen und mit **Exportieren** bestätigen. Die Dateiendung folgt der Formatwahl. Der gewählte Umfang bestimmt, welche Objekte oder Flächen gespeichert werden. Bei STL- und OBJ-Quellen gilt für Zielformate mit Maßeinheiten ein Koordinatenschritt als ein Millimeter. Achsen und Maßstab werden für das Zielsystem umgerechnet. Vorhandene Materialfarben haben Vorrang vor der gewählten Grundfarbe. Die Vorschau für Shader, Beleuchtung und Wireframe bleibt auf den Viewport beschränkt.
 
 - **Darstellung** bietet Ton, Kunststoff, Metall, Porzellan, Gummi und Hologram sowie fünf Lichtaufbauten. Beide Gruppen haben zusätzlich „Aus“. Die Kugelvorschauen verwenden dieselbe Schattierungsfunktion wie die GPU. Wireframe zeigt die ursprünglichen Polygonkanten. Die Grundfarbe wird je geladenem Modell zurückgesetzt. Die aktuelle Material- und Lichtvorschau beeinflusst die Beleuchtung im Viewport. STL speichert reine Geometrie.
 - **Aufteilung im Quellcode**. `core` enthält das Dokument, `io` lädt und speichert, `appearance` definiert Oberfläche und Licht, `viewport` verwaltet GPU-Ressourcen, Kameras und Navigation, `app` das Fenster und die Palette.
