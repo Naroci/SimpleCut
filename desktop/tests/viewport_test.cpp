@@ -1,0 +1,1029 @@
+#include "app/window.h"
+#include "app/appearance_palette.h"
+#include "viewport/viewport.h"
+#include <QApplication>
+#include <QListWidget>
+#include <QScrollBar>
+#include <QRadioButton>
+#include "viewport/move_gizmo.h"
+#include <QPainter>
+#include <QCryptographicHash>
+#include <cmath>
+#include <QDir>
+#include <QLabel>
+#include <QFileDialog>
+#include <QComboBox>
+#include <QToolButton>
+#include <QCheckBox>
+#include <QSlider>
+#include "app/selection_panel.h"
+#include <QWheelEvent>
+#include <QScreen>
+#include <numbers>
+#include <map>
+#include <QFile>
+#include <QColorDialog>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QLineEdit>
+#include "io/mesh_io.h"
+#include <QPushButton>
+#include <QtTest>
+
+class ViewTest : public QObject {
+    Q_OBJECT
+private slots:
+    void blenderCameraReference() {
+        // Blender 5.0.1, 1050px wide region. Measured with the actual user's keymap.
+        sc::Navigation nav;
+        QCOMPARE(nav.locked,true); QCOMPARE(nav.sync,false);
+        sc::Camera c;
+        c.distance=c.fittedDistance=18.388f;
+        c.pitch=c.yaw=0;
+        c.pan({50,25},{1050,608});
+        QVERIFY(std::abs(c.target.x()+1.2609f)<0.001f);
+        QVERIFY(std::abs(c.target.z()-0.6304f)<0.001f);
+        c.dolly(18.388f,304,329,nav.invertedDolly);
+        QVERIFY(std::abs(c.distance-21.3635f)<0.001f);
+        c.zoom(1);
+        QVERIFY(std::abs(c.distance-17.8029f)<0.001f);
+        c.yaw=qRadiansToDegrees(std::atan2(0.8188f,0.3617f));
+        c.pitch=qRadiansToDegrees(std::asin(0.4458f));
+        c.orbit({50,25},nav.sensitivity);
+        QVERIFY((c.backward()-QVector3D(.5801f,-.5569f,.5944f)).length()<0.001f);
+    }
+    void connectedShape() {
+        // Two lobes joined by a thin wrist. Exact shared coordinates include a seam.
+        sc::Model m;
+        constexpr int rings=25, sides=28;
+        for(int i=0;i<rings;++i) {
+            float radius=.18f+.82f*std::min(1.f,std::abs(i-9)/4.f);
+            for(int j=0;j<sides;++j) {
+                float angle=2*std::numbers::pi_v<float>*j/sides;
+                m.vertices.push_back({{radius*std::cos(angle),radius*std::sin(angle),i*.18f},{},{}});
+            }
+        }
+        for(int i=0;i<rings-1;++i) for(int j=0;j<sides;++j) {
+            unsigned a=i*sides+j, b=i*sides+(j+1)%sides;
+            m.triangles.insert(m.triangles.end(),{a,b,a+sides,b,b+sides,a+sides});
+        }
+        m.minimum={-1,-1,0}; m.maximum={1,1,(rings-1)*.18f};
+        m.parts.emplace_back().triangleIndexCount=m.triangles.size();
+        sc::MeshSelection selection(m);
+        int seed=2*sides*2;
+        auto region=selection.region(seed);
+        QCOMPARE(region.faces.size(),m.triangles.size()/3);
+        QVERIFY(region.suggested>100);
+        QVERIFY(region.suggested<int(region.faces.size())/2);
+        QVERIFY(std::none_of(region.faces.begin(),region.faces.begin()+region.suggested,
+            [](int face){return face/(2*sides)>13;}));
+        // Pick the nearer of two overlapping disconnected triangles.
+        sc::Model stacked;
+        for(float z:{0.f,1.f}) for(auto xy:{QPointF(-1,-1),QPointF(1,-1),QPointF(0,1)})
+            stacked.vertices.push_back({{float(xy.x()),float(xy.y()),z},{},{}});
+        stacked.minimum={-1,-1,0}; stacked.maximum={1,1,1}; stacked.triangles={0,1,2,3,4,5};
+        stacked.parts.emplace_back().triangleIndexCount=6;
+        sc::MeshSelection layers(stacked);
+        QCOMPARE(layers.pick({0,0,4},{0,0,-1}),1);
+        QCOMPARE(layers.region(1).suggested,1);
+        QCOMPARE(layers.pick({3,0,4},{0,0,-1}),-1);
+    }
+    void selectionFromSixSides() {
+        const auto mesh=sc::readModel(":/models/Grabensoldat.stl");
+        sc::MeshSelection index(*mesh);
+        sc::Camera c;
+        const auto center=(mesh->minimum+mesh->maximum)*.5f;
+        const auto half=(mesh->maximum-mesh->minimum)*.5f;
+        float scale=1/std::max({half.x(),half.y(),half.z()});
+        const float aspect=802.f/759;
+        c.frame(*mesh,center,scale,aspect);
+        auto hit=[&](int x,int y){
+            auto dir=-c.backward()+c.tangent(aspect)*(c.right()*((2.f*(x-65)/802-1)*aspect)+c.up()*(1-2.f*(y-106)/759));
+            return index.pick(c.backward()*c.distance,dir.normalized());
+        };
+        auto headSeed=hit(433,266),plateSeed=hit(380,292);
+        QVERIFY(headSeed>=0 && plateSeed>=0);
+        auto head=index.region(headSeed);
+        auto shell=head.suggested;
+        index.extend(head,headSeed);
+        int whole=head.step(shell,1);
+        QVERIFY(whole>shell); QCOMPARE(head.step(whole,-1),shell);
+        auto plate=index.region(plateSeed);
+        auto selectedHead=index.checkedFaces(head,whole),selectedPlate=index.checkedFaces(plate,plate.suggested);
+        for (const auto &faces : {selectedHead, selectedPlate}) {
+            for (auto fill : {sc::CutFill::Open, sc::CutFill::Follow, sc::CutFill::Flat}) {
+                const auto cut=sc::cutSelection(*mesh,faces,fill);
+                QCOMPARE(cut.model->parts.size(),mesh->parts.size()+1);
+                QVERIFY(cut.detached >= 0);
+                const auto &detached=cut.model->parts.at(cut.detached);
+                QVERIFY(detached.triangleIndexCount >= faces.size()*3);
+                // Both outputs retain the exact original surface, including normals
+                // on duplicated vertices along the mask and armour creases.
+                std::vector<bool> removed(mesh->triangles.size()/3,false);
+                for(int face:faces) removed.at(face)=true;
+                size_t cursor[2]{0,cut.model->parts.front().triangleIndexCount};
+                for(size_t f=0;f<removed.size();++f) {
+                    auto &next=cursor[removed[f]];
+                    for(int corner=0;corner<3;++corner) {
+                        const auto &before=mesh->vertices.at(mesh->triangles[3*f+corner]);
+                        const auto &after=cut.model->vertices.at(cut.model->triangles.at(next++));
+                        QCOMPARE(after.position,before.position);
+                        QCOMPARE(after.normal,before.normal);
+                    }
+                }
+                const QVector3D delta(3,-7,5);
+                const auto moved=sc::movePart(*cut.model,cut.detached,delta);
+                QCOMPARE(moved->parts.front().positions, cut.model->parts.front().positions);
+                QCOMPARE(moved->parts.at(cut.detached).positions.front(),detached.positions.front()+delta);
+            }
+        }
+        sc::SelectionOptions modeOptions;
+        modeOptions.mode=sc::DetectionMode::Island;
+        auto entire=index.region(plateSeed,modeOptions);
+        QCOMPARE(entire.suggested,int(entire.faces.size()));
+        index.extend(entire,plateSeed,modeOptions); QCOMPARE(entire.suggested,int(entire.faces.size()));
+        modeOptions.mode=sc::DetectionMode::Plates;
+        auto planar=index.region(plateSeed,modeOptions);
+        QCOMPARE(planar.suggested,plate.suggested);
+        modeOptions.mode=sc::DetectionMode::Bottlenecks;
+        auto narrow=index.region(plateSeed,modeOptions);
+        QVERIFY(narrow.suggested>0 && narrow.suggested!=entire.suggested);
+        modeOptions.mode=sc::DetectionMode::Concavities;
+        auto seams=index.region(plateSeed,modeOptions);
+        QVERIFY(seams.suggested>0 && seams.suggested<entire.suggested && seams.suggested!=narrow.suggested);
+        QVERIFY(std::ranges::find(selectedHead,hit(431,320))!=selectedHead.end());
+        QVERIFY(std::ranges::find(selectedPlate,hit(405,280))!=selectedPlate.end());
+        QVERIFY(std::ranges::find(selectedHead,plateSeed)==selectedHead.end());
+        QVERIFY(std::ranges::find(selectedPlate,headSeed)==selectedPlate.end());
+        for(auto collar:{QPoint(434,327),QPoint(425,323),QPoint(454,329)})
+            QVERIFY(std::ranges::find(selectedHead,hit(collar.x(),collar.y()))==selectedHead.end());
+        const auto expanded=index.checkedFaces(plate,plate.step(plate.suggested,1));
+        const int cloak=hit(368,397);
+        QVERIFY(std::ranges::find(expanded,cloak)!=expanded.end());
+        auto candidate=index.removalRegion(expanded,cloak,plateSeed,plate);
+        QVERIFY(candidate.step(candidate.suggested,1)>candidate.suggested);
+        int smaller=candidate.step(candidate.suggested,-1);
+        QVERIFY(smaller<candidate.suggested);
+        QCOMPARE(candidate.step(smaller,1),candidate.suggested);
+        auto removed=candidate.faces; removed.resize(candidate.suggested);
+        QVERIFY(removed.size()>1);
+        QVERIFY(std::ranges::find(removed,cloak)!=removed.end());
+        std::sort(removed.begin(),removed.end());
+        for(int f:selectedPlate) QVERIFY(!std::binary_search(removed.begin(),removed.end(),f));
+        QVERIFY(index.removalRegion(expanded,headSeed,plateSeed,plate).faces.empty());
+        std::array<std::vector<int>,2> parts{selectedHead,selectedPlate};
+        // Render the actual selected triangles in isolation so the torso can't
+        // hide spill or missing rear faces during inspection.
+        const int tile=186;
+        QImage sheet(6*tile,2*(tile+24),QImage::Format_RGB32); sheet.fill(QColor("#242629"));
+        QPainter painter(&sheet);
+        const QStringList views{"Vorne","Hinten","Links","Rechts","Oben","Unten"};
+        const std::array<QVector3D,6> dirs{{{0,-1,0},{0,1,0},{-1,0,0},{1,0,0},{0,0,1},{0,0,-1}}};
+        for(int part=0;part<2;++part) {
+            auto &triangles=parts[part];
+            auto point=[&](int f,int k){return mesh->vertices[mesh->triangles[3*f+k]].position;};
+            QVector3D low=point(triangles.front(),0),high=low;
+            for(int f:triangles) for(int k=0;k<3;++k) for(int axis=0;axis<3;++axis) {
+                float x=point(f,k)[axis]; low[axis]=std::min(low[axis],x); high[axis]=std::max(high[axis],x);
+            }
+            if(part==0) {
+                QVERIFY(low.z()>.288f && low.z()<.325f && high.z()>.48f);
+                QVERIFY(low.x()>-.17f && high.x()<.06f);
+            } else {
+                QVERIFY(high.z()>.40f && low.z()<.20f && low.z()>.13f);
+            }
+            float zoom=(tile-20)/(high-low).length();
+            for(int side=0;side<6;++side) {
+                auto dir=dirs[side];
+                auto up=side<4?QVector3D(0,0,1):QVector3D(0,1,0);
+                auto right=QVector3D::crossProduct(up,dir);
+                std::vector<std::pair<float,int>> order;
+                for(int f:triangles) order.emplace_back(QVector3D::dotProduct(point(f,0)+point(f,1)+point(f,2),dir),f);
+                std::sort(order.begin(),order.end());
+                painter.save();
+                painter.translate(side*tile+tile/2,part*(tile+24)+tile/2);
+                int front=0;
+                for(auto [depth,f]:order) {
+                    QPolygonF polygon;
+                    for(int k=0;k<3;++k) {
+                        auto p=(point(f,k)-(high+low)*.5f)*zoom;
+                        polygon<<QPointF(QVector3D::dotProduct(p,right),-QVector3D::dotProduct(p,up));
+                    }
+                    auto normal=QVector3D::normal(point(f,0),point(f,1),point(f,2));
+                    float facing=QVector3D::dotProduct(normal,dir);
+                    if(facing>.15f) ++front;
+                    float shade=.55f+.43f*std::abs(facing);
+                    QColor color=QColor::fromRgbF(shade,shade*.79f,shade*.14f);
+                    painter.setPen(QPen(color,.6)); painter.setBrush(color); painter.drawPolygon(polygon);
+                }
+                QVERIFY2(front>5,qPrintable(views[side]));
+                painter.restore(); painter.setPen(Qt::white);
+                painter.drawText(QRect(side*tile,part*(tile+24)+tile,tile,22),Qt::AlignCenter,
+                                 (part==0?"Kopf · ":"Platte · ")+views[side]);
+            }
+        }
+        painter.end();
+        auto dir=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
+        if(!dir.isEmpty()) QVERIFY(sheet.save(QDir(dir).filePath("auswahl-sechs-seiten.png")));
+    }
+    void cutKeepsUncutObjPolygons() {
+        sc::Part sheet;
+        sheet.name="Faltblech";
+        sheet.positions={{0,0,0},{1,0,0},{1,1,0},{0,1,0},
+                         {0,0,0},{0,1,0},{0,1,1},{0,0,1}};
+        sheet.normals.assign(4,QVector3D(0,0,1));
+        sheet.normals.insert(sheet.normals.end(),4,QVector3D(1,0,0));
+        sheet.faceSizes={4,4}; sheet.corners={0,1,2,3,4,5,6,7};
+        sc::Model source;
+        sc::appendPart(source,std::move(sheet),{0,1,2,0,2,3,4,5,6,4,6,7});
+        auto cut=sc::cutSelection(source,std::array{3},sc::CutFill::Open);
+        const auto &rest=cut.model->parts.front();
+        QCOMPARE(rest.faceSizes,(std::vector<uint32_t>{4,3}));
+        QCOMPARE(rest.positions[rest.corners[0]],rest.positions[rest.corners[4]]);
+        QCOMPARE(rest.normals[rest.corners[0]],QVector3D(0,0,1));
+        QCOMPARE(rest.normals[rest.corners[4]],QVector3D(1,0,0));
+        QTemporaryDir dir;
+        QString path=dir.filePath("Schnitt.obj");
+        sc::writeModel(*cut.model,path);
+        auto reopened=sc::readModel(path);
+        QCOMPARE(reopened->parts.front().faceSizes,rest.faceSizes);
+    }
+
+    void nonPlanarCutStaysClosed() {
+        sc::Model source;
+        sc::Part part;
+        part.positions={{-1,-1,.3f},{1,-1,-.3f},{1,1,.3f},{-1,1,-.3f},{0,0,2},{0,0,-2}};
+        for(unsigned i=0;i<4;++i) {
+            unsigned j=(i+1)%4;
+            part.corners.insert(part.corners.end(),{i,j,4,j,i,5});
+        }
+        part.faceSizes.assign(8,3);
+        const auto triangles=part.corners;
+        sc::appendPart(source,std::move(part),triangles);
+        for(auto mode:{sc::CutFill::Follow,sc::CutFill::Flat}) {
+            auto result=sc::cutSelection(source,std::array{0,2,4,6},mode);
+            for(const auto &side:result.model->parts) {
+                using Point=std::array<float,3>;
+                std::map<std::pair<Point,Point>,std::pair<int,int>> edges;
+                int horizontal=0;
+                for(size_t i=0;i<side.corners.size();i+=3) {
+                    const auto a=side.positions.at(side.corners[i]);
+                    const auto b=side.positions.at(side.corners[i+1]);
+                    const auto c=side.positions.at(side.corners[i+2]);
+                    QVERIFY(QVector3D::crossProduct(b-a,c-a).lengthSquared()>0);
+                    if(i>=12 && a.z()==b.z() && a.z()==c.z()) ++horizontal;
+                    for(int k=0;k<3;++k) {
+                        auto v=side.positions[side.corners[i+k]],w=side.positions[side.corners[i+(k+1)%3]];
+                        Point from{v.x(),v.y(),v.z()},to{w.x(),w.y(),w.z()};
+                        auto &edge=edges[std::minmax(from,to)];
+                        ++edge.first; edge.second+=(from<to?1:-1);
+                    }
+                }
+                for(auto [key,counts]:edges) {
+                    QCOMPARE(counts.first,2);
+                    QCOMPARE(counts.second,0);
+                }
+                if(mode==sc::CutFill::Flat) QCOMPARE(horizontal,2);
+            }
+        }
+    }
+
+    void maskAfterShoulderCut() {
+        auto source=sc::readModel(":/models/Grabensoldat.stl");
+        auto topology=std::make_shared<sc::MeshSelection>(*source);
+        sc::Viewport view;
+        view.resize(802,759);
+        view.setModel(source,topology);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        auto original=view.grabFramebuffer();
+        view.setSelectionTool(true);
+        QTest::mouseClick(&view,Qt::LeftButton,{},QPoint(315,186));
+        auto faces=view.confirmedFaces();
+        QVERIFY(!faces.empty());
+        view.setSelectionTool(false);
+        auto pixels=[&](QRect region) {
+            const double scale=double(original.width())/view.width();
+            return QRect((region.topLeft()*scale),(region.size()*scale));
+        };
+        const auto mask=pixels(QRect(371,169,28,40));
+        const auto crop=pixels(QRect(263,103,208,235));
+        QImage comparison(2*crop.width(),crop.height()+28,QImage::Format_RGB32);
+        comparison.fill(QColor("#28292b"));
+        QPainter painter(&comparison);
+        painter.setPen(Qt::white);
+        painter.drawText(8,19,"Original");
+        painter.drawImage(0,28,original.copy(crop));
+        for(auto mode:{sc::CutFill::Open,sc::CutFill::Follow,sc::CutFill::Flat}) {
+            auto cut=sc::cutSelection(*source,faces,mode);
+            auto rest=std::make_shared<sc::Model>();
+            const auto &part=cut.model->parts.front();
+            std::vector<uint32_t> indices(cut.model->triangles.begin(),cut.model->triangles.begin()+part.triangleIndexCount);
+            sc::appendPart(*rest,part,indices);
+            view.setModel(rest,std::make_shared<sc::MeshSelection>(*rest),true);
+            auto after=view.grabFramebuffer();
+            const auto beforeMask=original.copy(mask),afterMask=after.copy(mask);
+            int changed=0;
+            for(int y=0;y<mask.height();++y) for(int x=0;x<mask.width();++x) {
+                auto a=beforeMask.pixelColor(x,y),b=afterMask.pixelColor(x,y);
+                if(std::max({std::abs(a.red()-b.red()),std::abs(a.green()-b.green()),std::abs(a.blue()-b.blue())})>2) ++changed;
+            }
+            QVERIFY2(changed<=mask.width()*mask.height()/100,qPrintable(QString("Geänderte Maskenpixel: %1").arg(changed)));
+            if(mode==sc::CutFill::Follow) {
+                painter.drawText(crop.width()+8,19,"Restkörper nach Schulterschnitt");
+                painter.drawImage(crop.width(),28,after.copy(crop));
+            }
+        }
+        painter.end();
+        auto dir=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
+        if(!dir.isEmpty()) QVERIFY(comparison.save(QDir(dir).filePath("schulterschnitt-restkoerper.png")));
+    }
+
+    void visibleAndOccludedCutLine() {
+        // A rear rectangle extends horizontally behind a taller foreground
+        // rectangle. The same straight top edge must switch styles mid-edge.
+        sc::Camera camera;
+        auto model=std::make_shared<sc::Model>();
+        auto rectangle=[&](float left,float right,float halfHeight,float depth) {
+            unsigned first=model->vertices.size();
+            for(auto xy:{QPointF(left,-halfHeight),QPointF(right,-halfHeight),
+                         QPointF(right,halfHeight),QPointF(left,halfHeight)}) {
+                auto p=camera.right()*float(xy.x())+camera.up()*float(xy.y())+camera.backward()*depth;
+                model->vertices.push_back({p,camera.backward(),{}});
+                for(int a=0;a<3;++a) {
+                    model->minimum[a]=std::min(p[a],model->minimum[a]);
+                    model->maximum[a]=std::max(p[a],model->maximum[a]);
+                }
+            }
+            for(unsigned i:{0,1,2,0,2,3}) model->triangles.push_back(first+i);
+            for(unsigned i:{0,1,1,2,2,3,3,0}) model->edges.push_back(first+i);
+            model->parts.emplace_back().triangleIndexCount=6;
+        };
+        rectangle(-1,1,.32f,0); rectangle(-.29f,.29f,.57f,.18f);
+        auto topology=std::make_shared<sc::MeshSelection>(*model);
+        QCOMPARE(topology->outline(std::array{0,1}).boundaryCount,4);
+        sc::Viewport view;
+        view.resize(640,480); view.setModel(model,topology); view.setSelectionTool(true);
+        view.show(); QVERIFY(QTest::qWaitForWindowExposed(&view));
+        auto center=(model->maximum+model->minimum)*.5f, half=(model->maximum-model->minimum)*.5f;
+        float scale=1/std::max({half.x(),half.y(),half.z()});
+        float aspect=float(view.width())/view.height();
+        camera.frame(*model,center,scale,aspect);
+        auto project=[&](float x,float y) {
+            auto point=(camera.right()*x+camera.up()*y-center)*scale;
+            auto ndc=(camera.projection(aspect)*camera.view()).map(point);
+            return QPointF((ndc.x()+1)*view.width()/2,(1-ndc.y())*view.height()/2);
+        };
+        QTest::mouseMove(&view,project(-.7f,0).toPoint());
+        auto image=view.grabFramebuffer();
+        QVERIFY(!image.isNull());
+        auto coverage=[&](float left,float right) {
+            auto a=project(left,.32f)*image.devicePixelRatio(), b=project(right,.32f)*image.devicePixelRatio();
+            int colored=0;
+            for(int x=qCeil(a.x());x<=qFloor(b.x());++x) {
+                for(int y=qRound(a.y())-2;y<=qRound(a.y())+2;++y) {
+                    auto c=image.pixelColor(x,y);
+                    if(c.green()>160 && c.blue()>180 && c.red()<60) { ++colored; break; }
+                }
+            }
+            return colored/(b.x()-a.x());
+        };
+        QTRY_VERIFY((image=view.grabFramebuffer(),coverage(-.9f,-.45f)>.90f));
+        auto through=coverage(-.20f,.20f);
+        QVERIFY2(through>.32f && through<.82f,qPrintable(QString::number(through)));
+        QTest::mouseClick(&view,Qt::LeftButton,{},project(-.7f,0).toPoint());
+        image=view.grabFramebuffer();
+        auto acceptedCoverage=coverage(-.9f,-.45f);
+        QVERIFY(acceptedCoverage>.32f && acceptedCoverage<.82f);
+        QTest::qWait(120);
+        QVERIFY(view.grabFramebuffer()!=image);
+    }
+    void shoulderThroughBack() {
+        auto model=sc::readModel(":/models/Grabensoldat.stl");
+        auto index=std::make_shared<sc::MeshSelection>(*model);
+        sc::Viewport view;
+        view.resize(802,759); view.setModel(model,index);
+        view.show(); QVERIFY(QTest::qWaitForWindowExposed(&view));
+        view.setSelectionTool(true);
+        QTest::mouseClick(&view,Qt::LeftButton,{},QPoint(380-65,292-106));
+        QTest::mouseMove(&view,QPoint(4,4));
+        QTest::keyClick(&view,Qt::Key_1,Qt::ControlModifier|Qt::KeypadModifier);
+        QTest::qWait(300);
+        auto selected=view.grabFramebuffer();
+        const auto capture=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
+        if(!capture.isEmpty()) selected.save(QDir(capture).filePath("schnittvorschau-rueckseite.png"));
+        view.setSelectionTool(false);
+        auto plain=view.grabFramebuffer();
+        int throughSurface=0;
+        // Look for contour over grey model surface well away from yellow fill.
+        for(int y=8;y<plain.height()-8;++y) for(int x=8;x<plain.width()-8;++x) {
+            auto c=selected.pixelColor(x,y);
+            if(c.red()>55 || c.green()<170 || c.blue()<180 || plain.pixelColor(x,y).red()<105) continue;
+            bool touchesYellow=false;
+            for(int dy=-6;dy<=6 && !touchesYellow;dy+=2) for(int dx=-6;dx<=6;dx+=2) {
+                auto near=selected.pixelColor(x+dx,y+dy);
+                if(near.red()>145 && near.green()>105 && near.blue()<80) touchesYellow=true;
+            }
+            if(!touchesYellow) ++throughSurface;
+        }
+        QVERIFY2(throughSurface>30,qPrintable(QString::number(throughSurface)));
+    }
+    void objectListScrollsWithMouseWheel() {
+        QTemporaryDir temp;
+        QFile file(temp.filePath("Viele Teile.obj"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        for(int i=0;i<90;++i) {
+            file.write("o Teil_"+QByteArray::number(i)+"\n");
+            file.write("v 0 0 0\nv 1 0 0\nv 0 1 0\nf -3 -2 -1\n");
+        }
+        file.close();
+        sc::Window window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.openPath(file.fileName());
+        auto *objects=window.findChild<QListWidget*>("objects");
+        QTRY_COMPARE_WITH_TIMEOUT(objects->count(),90,10000);
+        auto *bar=objects->verticalScrollBar();
+        QVERIFY(bar->isVisible());
+        auto *view=objects->viewport();
+        QPoint pos=view->rect().center();
+        QWheelEvent down(pos,view->mapToGlobal(pos),{},QPoint(0,-120),Qt::NoButton,
+                         Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(view,&down);
+        QVERIFY(bar->value()>0);
+        QWheelEvent up(pos,view->mapToGlobal(pos),{},QPoint(0,120),Qt::NoButton,
+                       Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(view,&up);
+        QCOMPARE(bar->value(),0);
+    }
+    void deepHistoryAndBranching() {
+        sc::DocumentHistory history;
+        sc::DocumentState state{sc::GeometryPose(std::make_shared<sc::Model>()),{},{}};
+        history.reset(state);
+        for(int i=1;i<=5000;++i) {
+            state.selection.object=i;
+            history.push(state);
+        }
+        QCOMPARE(history.index(),4096);
+        QCOMPARE(history.at(0).selection.object,904);
+        history.seek(80);
+        history.push(history.current());
+        QCOMPARE(history.last(),4096);
+        state.selection.object=6000;
+        history.push(state);
+        QCOMPARE(history.last(),81);
+        QCOMPARE(history.current().selection.object,6000);
+        history.reset(state);
+        QCOMPARE(history.index(),0); QCOMPARE(history.last(),0);
+    }
+    void splitAndMoveObjects() {
+        sc::Window window;
+        window.findChild<QToolButton*>("propertiesToggle")->setChecked(false);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        window.openPath(":/models/Grabensoldat.stl");
+        auto *view=window.findChild<sc::Viewport*>();
+        auto *objects=window.findChild<QListWidget*>("objects");
+        QTRY_COMPARE_WITH_TIMEOUT(objects->count(),1,20000);
+        auto click=[&](QString id) { QTest::mouseClick(window.findChild<QToolButton*>(id),Qt::LeftButton); };
+        click("selectionTool");
+        QPoint plate(view->width()*315/802,view->height()*186/759);
+        QTest::mouseClick(view,Qt::LeftButton,Qt::NoModifier,plate);
+        QVERIFY(view->canCut());
+        auto original=sc::readModel(":/models/Grabensoldat.stl");
+        const auto beforeCut=view->selectionBookmark();
+        auto split=sc::cutSelection(*original,view->confirmedFaces(),sc::CutFill::Follow);
+        click("cutTool");
+        auto *apply=window.findChild<QPushButton*>("executeCut");
+        QVERIFY(apply->isVisible() && apply->isEnabled());
+        for(int i:{0,2,1}) {
+            auto *tile=window.findChild<QRadioButton*>(QString("cutPreview%1").arg(i));
+            QVERIFY(tile && tile->isVisible() && !tile->toolTip().isEmpty());
+            QTest::mouseClick(tile,Qt::LeftButton,{},QPoint(30,25));
+            QVERIFY(tile->isChecked());
+            for(int j=0;j<3;++j)
+                QCOMPARE(window.findChild<QRadioButton*>(QString("cutPreview%1").arg(j))->isChecked(),i==j);
+        }
+        const auto capture=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
+        if(!capture.isEmpty()) QVERIFY(window.grab().save(QDir(capture).filePath("schulterpanzer-fuellvorschau.png")));
+        QTest::mouseClick(apply,Qt::LeftButton);
+        QTRY_COMPARE_WITH_TIMEOUT(objects->count(),2,20000);
+        QCOMPARE(objects->currentRow(),1);
+        QVERIFY(!apply->isEnabled());
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(objects->count(),1,15000);
+        QCOMPARE(view->selectionBookmark(),beforeCut);
+        QVERIFY(apply->isEnabled());
+        QTest::keyClick(&window,Qt::Key_Y,Qt::ControlModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(objects->count(),2,15000);
+        QCOMPARE(objects->currentRow(),1);
+        auto pick=[&](int i) {
+            QTest::mouseClick(objects->viewport(),Qt::LeftButton,Qt::NoModifier,objects->visualItemRect(objects->item(i)).center());
+        };
+        pick(0);
+        QTest::mouseMove(objects->viewport(),objects->visualItemRect(objects->item(1)).center());
+        QCOMPARE(objects->currentRow(),0);
+        pick(1);
+        click("moveTool");
+        QTest::mouseClick(window.findChild<QPushButton*>("quad"),Qt::LeftButton);
+        QVERIFY(view->isQuad());
+        const auto center=(original->maximum+original->minimum)*.5f;
+        const auto extent=(original->maximum-original->minimum)*.5f;
+        const auto scale=1/std::max({extent.x(),extent.y(),extent.z()});
+        const auto &points=split.model->parts.at(split.detached).positions;
+        auto low=points.front(),high=low;
+        for(const auto &point:points) for(int a=0;a<3;++a) {
+            low[a]=std::min(low[a],point[a]); high[a]=std::max(high[a],point[a]);
+        }
+        auto pivot=(low+high)*.5f;
+        sc::Camera perspective;
+        perspective.frame(*original,center,scale,float(view->width())/view->height());
+        auto *position=window.findChild<QLabel*>("propertyPosition");
+        auto *dimensions=window.findChild<QLabel*>("propertyDimensions");
+        QString initialDimensions=dimensions->text();
+        QStringList positions{position->text()};
+        QSignalSpy moves(view,&sc::Viewport::translateObject);
+        for(int pane=0;pane<4;++pane) {
+            auto camera=perspective;
+            if(pane!=1) {
+                camera.orthographic=true;
+                camera.pitch=pane==0?90:0;
+                camera.yaw=pane==3?90:0;
+            }
+            int w=view->width()/2,h=view->height()/2;
+            QRect bounds(pane%2?w:0,pane/2?h:0,pane%2?view->width()-w:w,pane/2?view->height()-h:h);
+            sc::MoveGizmo gizmo(camera,bounds,(pivot-center)*scale,scale);
+            int axis=pane%3;
+            auto direction=gizmo.tips[axis]-gizmo.origin;
+            auto grab=(gizmo.origin+.76*direction).toPoint();
+            auto end=grab+(QLineF(QPointF(),direction).length()<7?QPoint(0,-12):(.22*direction).toPoint());
+            QTest::mousePress(view,Qt::LeftButton,Qt::NoModifier,grab);
+            QTest::mouseMove(view,end);
+            QVERIFY(position->text()!=positions.back());
+            QTest::mouseRelease(view,Qt::LeftButton,Qt::NoModifier,end);
+            QCOMPARE(moves.size(),pane+1);
+            auto delta=moves.last()[1].value<QVector3D>();
+            QVERIFY(std::abs(delta[axis])>0.0001f);
+            QCOMPARE(delta[(axis+1)%3],0.f);
+            QCOMPARE(delta[(axis+2)%3],0.f);
+            pivot+=delta;
+            QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
+            QCOMPARE(objects->currentRow(),1);
+            positions<<position->text();
+        }
+        // Verify queued geometry undo and exact redo across all four moves.
+        for(int i=0;i<4;++i) QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
+        QCOMPARE(position->text(),positions.front());
+        for(int i=0;i<4;++i) QTest::keyClick(&window,Qt::Key_Y,Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
+        QCOMPARE(position->text(),positions.back());
+        QCOMPARE(dimensions->text(),initialDimensions);
+        auto dir=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
+        if(!dir.isEmpty()) QVERIFY(window.grab().save(QDir(dir).filePath("bewegen-quad.png")));
+        auto *toggle=window.findChild<QToolButton*>("propertiesToggle");
+        QTest::mouseClick(toggle,Qt::LeftButton);
+        QVERIFY(position->isVisible());
+        QVERIFY(window.findChild<QLabel*>("propertyName")->text()==objects->currentItem()->text());
+        QVERIFY(window.findChild<QLabel*>("propertySource")->text().contains("Grabensoldat.stl"));
+        if(!dir.isEmpty()) {
+            QTest::mouseClick(window.findChild<QPushButton*>("single"),Qt::LeftButton);
+            QVERIFY(window.grab().save(QDir(dir).filePath("eigenschaften.png")));
+        }
+    }
+    void exportSelectionAndCollection() {
+        QTemporaryDir temp;
+        QFile fixture(temp.filePath("Modell.v2.obj"));
+        QVERIFY(fixture.open(QIODevice::WriteOnly));
+        fixture.write("o Schild\nv 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n"
+                      "o Helm\nv 5 5 5\nv 6 5 5\nv 6 6 5\nv 5 6 5\nf 4 5 6 7\n");
+        fixture.close();
+        sc::Window window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.openPath(fixture.fileName());
+        auto *objects=window.findChild<QListWidget*>("objects");
+        auto *view=window.findChild<sc::Viewport*>();
+        QTRY_COMPARE_WITH_TIMEOUT(objects->count(),2,15000);
+        QTest::mouseClick(objects->viewport(),Qt::LeftButton,{},objects->visualItemRect(objects->item(1)).center());
+        QCOMPARE(view->confirmedFaces().size(),2U);
+        for(bool direct:{false,true}) {
+            QTimer::singleShot(0,&window,[&,direct]{
+                auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                QTimer::singleShot(4000,dialog,&QDialog::reject);
+                auto *format=dialog->findChild<QComboBox*>("exportFormat");
+                format->setCurrentIndex(format->findData("stl"));
+                auto *folder=dialog->findChild<QLineEdit*>("exportFolder");
+                folder->setText(temp.path());
+                auto *name=dialog->findChild<QLineEdit*>("exportName");
+                auto *files=dialog->findChild<QListWidget*>("exportPreview");
+                auto *regularCollection=dialog->findChildren<QRadioButton*>().at(2);
+                if(direct) {
+                    QVERIFY(!regularCollection->isVisible() && !name->isVisible());
+                    QCOMPARE(files->count(),2);
+                    QCOMPARE(files->item(1)->text(),"Modell.v2.Helm.stl");
+                    auto capture=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
+                    if(!capture.isEmpty()) QVERIFY(dialog->grab().save(QDir(capture).filePath("collection-direktexport.png")));
+                } else {
+                    QTest::mouseClick(regularCollection,Qt::LeftButton,{},QPoint(10,regularCollection->height()/2));
+                    QVERIFY(files->isVisible() && !name->isVisible());
+                    auto *selection=dialog->findChildren<QRadioButton*>().at(1);
+                    QTest::mouseClick(selection,Qt::LeftButton,{},QPoint(10,selection->height()/2));
+                    QVERIFY(selection->isChecked() && name->isVisible() && !files->isVisible());
+                    QCOMPARE(name->text(),"Modell.v2.Auswahl.stl");
+                }
+                QTest::mouseClick(dialog->findChild<QPushButton*>("confirmExport"),Qt::LeftButton);
+            });
+            QTest::mouseClick(window.findChild<QPushButton*>(direct?"collectionExport":"exportButton"),Qt::LeftButton);
+            QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
+            QVERIFY(QFile::exists(temp.filePath(direct?"Modell.v2.Helm.stl":"Modell.v2.Auswahl.stl")));
+        }
+        QCOMPARE(sc::readModel(temp.filePath("Modell.v2.Schild.stl"))->triangles.size(),3U);
+        QCOMPARE(sc::readModel(temp.filePath("Modell.v2.Helm.stl"))->triangles.size(),6U);
+        QCOMPARE(sc::readModel(temp.filePath("Modell.v2.Auswahl.stl"))->minimum,QVector3D(5,5,5));
+    }
+    void modelAndNavigation() {
+        sc::Window window;
+        window.findChild<QToolButton*>("propertiesToggle")->setChecked(false);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        window.openPath(":/models/Grabensoldat.stl");
+        QTRY_VERIFY_WITH_TIMEOUT(std::ranges::any_of(window.findChildren<QLabel*>(),[](auto *l){
+            return l->text()=="Grabensoldat.stl";
+        }),20000);
+        auto *view=window.findChild<sc::Viewport*>();
+        QVERIFY(view);
+        auto single=view->grabFramebuffer();
+        QVERIFY(!single.isNull());
+        // Distinguish the shaded model from a clear pass or the dark floor grid.
+        auto bright=[](const QImage &image,QRect r) {
+            size_t n=0;
+            for(int y=r.top();y<=r.bottom();y+=4) for(int x=r.left();x<=r.right();x+=4)
+                if(image.pixelColor(x,y).red()>125) ++n;
+            return n;
+        };
+        QVERIFY(bright(single,single.rect())>100);
+        auto dump=[&](const QString &name) {
+            QApplication::processEvents();
+            auto dir=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
+            if(!dir.isEmpty()) window.grab().save(QDir(dir).filePath(name));
+        };
+        dump("einzel.png");
+        auto *selection=window.findChild<QToolButton*>("selectionTool");
+        QVERIFY(selection);
+        QTest::mouseClick(selection,Qt::LeftButton);
+        auto yellow=[](const QImage &img){
+            int count=0;
+            for(int y=0;y<img.height();++y) for(int x=0;x<img.width();++x) {
+                auto c=img.pixelColor(x,y);
+                if(c.red()>145 && c.green()>105 && c.blue()<80) ++count;
+            }
+            return count;
+        };
+        QPoint helmet(view->width()*.465,view->height()*.24);
+        QTest::mouseMove(view,helmet);
+        QTRY_VERIFY(yellow(view->grabFramebuffer())>15);
+        auto selected=view->grabFramebuffer();
+        dump("teileauswahl-einzel.png");
+        auto scroll=[&](int delta){
+            QWheelEvent wheel(helmet,view->mapToGlobal(helmet),{},QPoint(0,delta),Qt::NoButton,
+                              Qt::NoModifier,Qt::NoScrollPhase,false);
+            QApplication::sendEvent(view,&wheel);
+        };
+        // Probe the real default model using logical coordinates from the reference view.
+        auto pixel=[&](const QImage &im,int x,int y) {
+            const QPoint point((x-65)*im.width()/802,(y-106)*im.height()/759);
+            // The anti-aliased keyline may cover the exact sample center.
+            for(int dy=-1;dy<=1;++dy) for(int dx=-1;dx<=1;++dx) {
+                auto color=im.pixelColor(point+QPoint(dx,dy));
+                if((color.red()>145 && color.green()>105 && color.blue()<80) ||
+                   (color.red()<60 && color.green()>160 && color.blue()>180)) return true;
+            }
+            return false;
+        };
+        scroll(120);
+        const auto head=view->grabFramebuffer();
+        dump("auswahl-kopf.png");
+        QVERIFY(pixel(head,434,310) && pixel(head,442,319));
+        QVERIFY(!pixel(head,368,360) && !pixel(head,418,340));
+        scroll(-120);
+        QCOMPARE(view->grabFramebuffer(),selected);
+        QPoint platePoint(view->width()*(380-65)/802,view->height()*(292-106)/759);
+        QTest::mouseMove(view,platePoint);
+        QTRY_VERIFY(pixel(view->grabFramebuffer(),380,292));
+        auto plate=view->grabFramebuffer(); dump("auswahl-platte.png");
+        QVERIFY(pixel(plate,368,360) && pixel(plate,397,272));
+        QVERIFY(!pixel(plate,434,310) && !pixel(plate,418,340));
+        const QPoint cloakPoint(view->width()*(368-65)/802,view->height()*(397-106)/759);
+#ifdef Q_OS_MACOS
+        auto ctrl=Qt::MetaModifier;
+#else
+        auto ctrl=Qt::ControlModifier;
+#endif
+        const auto removeModifiers=ctrl|Qt::ShiftModifier;
+        {
+            QTest::mouseClick(view,Qt::LeftButton,{},QPoint(4,4));
+            QWheelEvent grow(platePoint,view->mapToGlobal(platePoint),{},QPoint(0,120),
+                             Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+            QApplication::sendEvent(view,&grow);
+            QVERIFY(pixel(view->grabFramebuffer(),368,397));
+            QTest::mouseClick(view,Qt::LeftButton,{},platePoint);
+            QTest::mouseMove(view,cloakPoint);
+            // Flush native pointer motion before synthesizing keyboard modifiers.
+            QTest::qWait(50);
+            {
+                if(!qEnvironmentVariableIsEmpty("SIMPLECUT_CAPTURE_DIR")) {
+                    for(int i=0;i<10;++i) {
+                        dump(QString("auswahl-animation-%1.png").arg(i,2,10,QChar('0')));
+                        QTest::qWait(45);
+                    }
+                }
+                auto redCount=[&] {
+                    const auto frame=view->grabFramebuffer();
+                    int n=0;
+                    for(int y=0;y<frame.height();++y) for(int x=0;x<frame.width();++x) {
+                        auto c=frame.pixelColor(x,y);
+                        if(c.red()>140 && c.green()<75 && c.blue()<75) ++n;
+                    }
+                    return n;
+                };
+                QTest::keyPress(view,Qt::Key_Shift,ctrl);
+                int original=redCount();
+                QVERIFY(original>5);
+                dump("abwahl-vorschau.png");
+                auto whiteFrame=view->grabFramebuffer();
+                bool white=false;
+                for(int dy=-30;dy<=30;++dy) for(int dx=-30;dx<=30;++dx) {
+                    auto c=whiteFrame.pixelColor((cloakPoint+QPoint(dx,dy))*whiteFrame.devicePixelRatio());
+                    white|=c.red()>230 && c.green()>230 && c.blue()>230;
+                }
+                QVERIFY(white);
+                QWheelEvent shrink(cloakPoint,view->mapToGlobal(cloakPoint),{},QPoint(0,-120),
+                                   Qt::NoButton,removeModifiers,Qt::NoScrollPhase,false);
+                QApplication::sendEvent(view,&shrink);
+                QVERIFY(redCount()<original);
+                QWheelEvent expand(cloakPoint,view->mapToGlobal(cloakPoint),{},QPoint(0,120),
+                                   Qt::NoButton,removeModifiers,Qt::NoScrollPhase,false);
+                QApplication::sendEvent(view,&expand);
+                // Animated cyan dashes beneath the anti-aliased red boundary
+                // can change the color classification of a few rim pixels.
+                QVERIFY(std::abs(redCount()-original)<=std::max(2,original/50));
+                QTest::keyRelease(view,Qt::Key_Shift,ctrl);
+                QCOMPARE(redCount(),0);
+                QVERIFY(pixel(view->grabFramebuffer(),368,397));
+            }
+            QTest::mouseClick(view,Qt::LeftButton,removeModifiers,cloakPoint);
+            const auto corrected=view->grabFramebuffer();
+            QVERIFY(pixel(corrected,380,292) && !pixel(corrected,368,397));
+            QTest::mouseClick(view,Qt::LeftButton,removeModifiers,cloakPoint);
+            QVERIFY(pixel(view->grabFramebuffer(),380,292) && !pixel(view->grabFramebuffer(),368,397));
+            QTest::keyPress(view,Qt::Key_Shift);
+            auto greenCount=[&] {
+                auto im=view->grabFramebuffer();
+                int count=0;
+                for(int y=0;y<im.height();++y) for(int x=0;x<im.width();++x) {
+                    auto c=im.pixelColor(x,y);
+                    if(c.green()>125 && c.red()<85 && c.blue()<85) ++count;
+                }
+                return count;
+            };
+            int green=greenCount();
+            QVERIFY(green>5);
+            dump("hinzufuegen-vorschau.png");
+            QWheelEvent shrinkAdd(cloakPoint,view->mapToGlobal(cloakPoint),{},QPoint(0,-120),
+                                  Qt::NoButton,Qt::ShiftModifier,Qt::NoScrollPhase,false);
+            QApplication::sendEvent(view,&shrinkAdd);
+            QVERIFY(greenCount()<green);
+            QTest::keyRelease(view,Qt::Key_Shift);
+            QCOMPARE(greenCount(),0);
+            QVERIFY(!pixel(view->grabFramebuffer(),368,397));
+            QTest::mouseClick(view,Qt::LeftButton,Qt::ShiftModifier,cloakPoint);
+            QVERIFY(pixel(view->grabFramebuffer(),380,292) && pixel(view->grabFramebuffer(),368,397));
+            // Add another disconnected component, then resize the original plate.
+            QTest::mouseClick(view,Qt::LeftButton,Qt::ShiftModifier,helmet);
+            QApplication::sendEvent(view,&grow);
+            QVERIFY(pixel(view->grabFramebuffer(),380,292) && pixel(view->grabFramebuffer(),433,266));
+        }
+        QTest::mouseClick(view,Qt::LeftButton,{},QPoint(4,4));
+        auto *adjust=window.findChild<QToolButton*>("selectionSettings");
+        auto *fine=window.findChild<sc::SelectionPanel*>();
+        QVERIFY(adjust && fine);
+        QTest::mouseClick(adjust,Qt::LeftButton); QVERIFY(fine->isVisible());
+        auto infos=fine->findChildren<QPushButton*>("selectionInfo");
+        QCOMPARE(infos.size(),4);
+        for(auto *info:infos) QVERIFY(!info->toolTip().isEmpty());
+        auto *mode=fine->findChild<QComboBox*>("detectionMode"); QVERIFY(mode);
+        QCOMPARE(mode->count(),5);
+        auto *join=fine->findChild<QCheckBox*>(); QVERIFY(join);
+        mode->setCurrentIndex(int(sc::DetectionMode::Island));
+        QVERIFY(!join->isEnabled());
+        mode->setCurrentIndex(int(sc::DetectionMode::Concavities));
+        auto sliders=fine->findChildren<QSlider*>();
+        QCOMPARE(sliders.size(),2); for(auto *s:sliders) s->setValue(10);
+        auto *reset=fine->findChild<QPushButton*>("selectionReset"); QVERIFY(reset);
+        QTest::mouseClick(reset,Qt::LeftButton);
+        QCOMPARE(fine->options().gap,45); QCOMPARE(fine->options().edgeProtection,70);
+        QCOMPARE(mode->currentIndex(),0); QVERIFY(join->isEnabled());
+        QTest::mouseClick(join,Qt::LeftButton);
+        QVERIFY(!fine->options().joinIslands);
+        QTest::mouseMove(view,helmet); scroll(120);
+        QCOMPARE(view->grabFramebuffer(),selected);
+        QTest::mouseClick(join,Qt::LeftButton);
+        QTest::mouseMove(view,helmet); scroll(120);
+        QTRY_VERIFY(pixel(view->grabFramebuffer(),434,310)); dump("auswahl-feineinstellungen.png");
+        QTest::mouseClick(adjust,Qt::LeftButton); QVERIFY(!fine->isVisible());
+        QTest::mouseMove(view,helmet);
+        for(int i=0;i<8;i++) scroll(-120);
+        QVERIFY(yellow(view->grabFramebuffer())<yellow(selected));
+        scroll(120);
+        QTest::mouseClick(view,Qt::LeftButton,{},helmet);
+        QTest::mouseMove(view,{5,5});
+        QVERIFY(yellow(view->grabFramebuffer())>0);
+        view->setQuad(true);
+        auto quadSelection=view->grabFramebuffer();
+        for(int i=0;i<4;++i) {
+            QRect pane(i%2*quadSelection.width()/2,i/2*quadSelection.height()/2,
+                       quadSelection.width()/2,quadSelection.height()/2);
+            // Occluded faces may be invisible in some orthographic views.
+            if(i==1) QVERIFY(yellow(quadSelection.copy(pane))>0);
+        }
+        // Subtract in the perspective quadrant and verify that the same mask
+        // changes in at least one of the three orthographic cameras.
+        const QPoint quadPlate=QPoint(view->width()/2,0)+platePoint/2;
+        const QPoint quadCloak=QPoint(view->width()/2,0)+cloakPoint/2;
+        QWheelEvent growQuad(quadPlate,view->mapToGlobal(quadPlate),{},QPoint(0,120),
+                             Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(view,&growQuad);
+        QTest::mouseClick(view,Qt::LeftButton,{},quadPlate);
+        auto beforeCorrection=view->grabFramebuffer();
+        QTest::mouseMove(view,quadCloak);
+        QTest::qWait(50);
+        QTest::keyPress(view,Qt::Key_Shift,ctrl);
+        dump("abwahl-quad.png");
+        QTest::mouseClick(view,Qt::LeftButton,removeModifiers,quadCloak);
+        QTest::keyRelease(view,Qt::Key_Shift,ctrl);
+        auto afterCorrection=view->grabFramebuffer();
+        const auto remainingFaces=view->confirmedFaces().size();
+        const auto subtracted=view->selectionBookmark();
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
+        QVERIFY(view->confirmedFaces().size()>remainingFaces);
+        QTest::keyClick(&window,Qt::Key_Y,Qt::ControlModifier);
+        QCOMPARE(view->selectionBookmark(),subtracted);
+        dump("schnittvorschau-quad.png");
+        int changedSides=0;
+        for(int i=0;i<4;++i) {
+            QRect pane(i%2*afterCorrection.width()/2,i/2*afterCorrection.height()/2,
+                       afterCorrection.width()/2,afterCorrection.height()/2);
+            int before=yellow(beforeCorrection.copy(pane)),after=yellow(afterCorrection.copy(pane));
+            if(i==1) QVERIFY(after>0 && after<before);
+            else if(after<before) ++changedSides;
+        }
+        QVERIFY(changedSides>0);
+        QTest::keyPress(view,Qt::Key_Shift);
+        dump("hinzufuegen-quad.png");
+        QTest::mouseClick(view,Qt::LeftButton,Qt::ShiftModifier,quadCloak);
+        QTest::keyRelease(view,Qt::Key_Shift);
+        QVERIFY(view->confirmedFaces().size()>remainingFaces);
+        QTRY_VERIFY(yellow(view->grabFramebuffer())>yellow(afterCorrection));
+        // Each camera resolves a hit in its own local coordinate system.
+        QTest::mouseClick(view,Qt::LeftButton,{},QPoint(4,4));
+        auto clearQuad=view->grabFramebuffer();
+        const double dpr=double(clearQuad.width())/view->width();
+        for(int i=0;i<4;++i) {
+            QRect pane(i%2*clearQuad.width()/2,i/2*clearQuad.height()/2,
+                       clearQuad.width()/2,clearQuad.height()/2);
+            auto pt=pane.center();
+            while(pt.x()<pane.right() && clearQuad.pixelColor(pt).red()<125) pt.rx()++;
+            QVERIFY(pt.x()<pane.right());
+            QTest::mouseMove(view,QPointF(pt/dpr).toPoint());
+            QTRY_VERIFY(yellow(view->grabFramebuffer().copy(pane))>0);
+        }
+        QPoint quadHead(view->width()*.7325,view->height()*.12);
+        QTest::mouseMove(view,quadHead);
+        dump("teileauswahl-quad.png");
+        view->setQuad(false);
+        QTest::mouseClick(selection,Qt::LeftButton);
+        QCOMPARE(view->grabFramebuffer(),single);
+        auto *palette=window.findChild<sc::AppearancePalette*>();
+        auto *toggle=window.findChild<QPushButton*>("appearanceButton");
+        QVERIFY(palette && toggle && !palette->isVisible());
+        QTest::mouseClick(toggle,Qt::LeftButton);
+        QVERIFY(palette->isVisible());
+        dump("palette.png");
+        auto pick=[&](QString id){ QTest::mouseClick(palette->findChild<QPushButton*>(id),Qt::LeftButton); };
+        QSet<QByteArray> materials,lights;
+        auto signature=[&]{
+            auto im=view->grabFramebuffer();
+            return QCryptographicHash::hash(QByteArrayView(reinterpret_cast<const char*>(im.constBits()),im.sizeInBytes()),QCryptographicHash::Sha256);
+        };
+        for(int i=0;i<int(sc::Finish::Count);++i) { pick("finish"+QString::number(i)); materials.insert(signature()); }
+        QCOMPARE(materials.size(),int(sc::Finish::Count));
+        pick("finish1");
+        for(int i=0;i<int(sc::Light::Count);++i) { pick("light"+QString::number(i)); lights.insert(signature()); }
+        QCOMPARE(lights.size(),int(sc::Light::Count));
+        pick("light1"); pick("wireframe"); QVERIFY(view->grabFramebuffer()!=single);
+        pick("wireframe"); QTest::mouseClick(toggle,Qt::LeftButton);
+        QVERIFY(!palette->isVisible()); QCOMPARE(view->grabFramebuffer(),single);
+
+        QTest::keyClick(view,Qt::Key_Q,ctrl|Qt::AltModifier);
+        QVERIFY(view->isQuad());
+        auto four=view->grabFramebuffer();
+        QVERIFY(!four.isNull());
+        for(int i=0;i<4;++i) {
+            QRect pane((i%2)*four.width()/2,(i/2)*four.height()/2,four.width()/2,four.height()/2);
+            QVERIFY(bright(four,pane)>20);
+        }
+        dump("quad.png");
+        QPoint front(view->width()/4,3*view->height()/4);
+        auto gesture=[&](Qt::KeyboardModifiers mods){
+            QTest::mousePress(view,Qt::MiddleButton,mods,front);
+            QTest::mouseMove(view,front+QPoint(50,25));
+            QTest::mouseRelease(view,Qt::MiddleButton,mods,front+QPoint(50,25));
+        };
+        gesture({}); QCOMPARE(view->grabFramebuffer(),four);
+        gesture(Qt::ShiftModifier);
+        auto afterPan=view->grabFramebuffer();
+        for(int i=0;i<4;++i) {
+            QRect pane(i%2*four.width()/2,i/2*four.height()/2,four.width()/2,four.height()/2);
+            QCOMPARE(afterPan.copy(pane)==four.copy(pane),i!=2);
+        }
+        gesture(ctrl); QVERIFY(view->grabFramebuffer()!=afterPan);
+
+        QTest::mouseClick(window.findChild<QPushButton*>("single"),Qt::LeftButton);
+        QVERIFY(!view->isQuad());
+        QCOMPARE(view->grabFramebuffer(),single);
+        QPoint start=view->rect().center();
+        QTest::mousePress(view,Qt::MiddleButton,{},start);
+        QTest::mouseMove(view,start+QPoint(60,-20));
+        QTest::mouseRelease(view,Qt::MiddleButton,{},start+QPoint(60,-20));
+        QVERIFY(view->grabFramebuffer()!=single);
+        // Exercise the real window export action and the resulting file.
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        QTemporaryDir dir;
+        auto stem=dir.filePath("UI-Export");
+        auto path=stem+".glb";
+        QTimer::singleShot(100,&window,[stem]{
+            auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            auto *formats=dialog->findChild<QComboBox*>("exportFormat");
+            auto *name=dialog->findChild<QLineEdit*>("exportName");
+            auto *folder=dialog->findChild<QLineEdit*>("exportFolder");
+            QVERIFY(formats && name && folder);
+            QCOMPARE(formats->count(),8);
+            formats->setCurrentIndex(formats->findData("obj"));
+            QCOMPARE(name->text(),"Grabensoldat.obj");
+            formats->setCurrentIndex(formats->findData("glb"));
+            QCOMPARE(name->text(),"Grabensoldat.glb");
+            const auto capture=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
+            if(!capture.isEmpty())
+                dialog->screen()->grabWindow(0, dialog->parentWidget()->x(),dialog->parentWidget()->y(),
+                    dialog->parentWidget()->width(),dialog->parentWidget()->height()).save(QDir(capture).filePath("exportdialog.png"));
+            name->setText(QFileInfo(stem).fileName());
+            folder->setText(QFileInfo(stem).absolutePath());
+            QTest::mouseClick(dialog->findChild<QPushButton*>("confirmExport"),Qt::LeftButton);
+        });
+        QTimer::singleShot(4000,&window,[]{
+            if (auto *d=qobject_cast<QDialog*>(QApplication::activeModalWidget())) d->reject();
+        });
+        QTest::mouseClick(window.findChild<QPushButton*>("exportButton"),Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(path),15000);
+        QFile exported(path);
+        QVERIFY(exported.open(QIODevice::ReadOnly));
+        QCOMPARE(exported.read(4),QByteArray("glTF"));
+        QVERIFY(exported.size()>3000);
+        QTRY_VERIFY(view->isEnabled());
+
+        QTest::mouseClick(toggle,Qt::LeftButton);
+        QTimer::singleShot(100,&window,[]{
+            auto *d=qobject_cast<QColorDialog*>(QApplication::activeModalWidget());
+            QVERIFY(d); d->setCurrentColor(QColor("#2277bb")); d->accept();
+        });
+        pick("baseColor"); QVERIFY(palette->settings().baseColor.has_value());
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
+        QVERIFY(!palette->settings().baseColor.has_value());
+        QTest::keyClick(&window,Qt::Key_Y,Qt::ControlModifier);
+        QVERIFY(palette->settings().baseColor.has_value());
+        QCOMPARE(palette->settings().baseColor.value(),QColor("#2277bb"));
+        QTest::mouseClick(toggle,Qt::LeftButton);
+        QTest::mouseClick(window.findChild<QPushButton*>("quad"),Qt::LeftButton);
+        auto original=view->grabFramebuffer();
+        QTest::mouseMove(view,front);
+        QTest::keyClick(view,Qt::Key_1,Qt::KeypadModifier);
+        QTest::qWait(250);
+        auto axis=view->grabFramebuffer();
+        for(int i=0;i<4;++i) {
+            QRect pane(i%2*axis.width()/2,i/2*axis.height()/2,axis.width()/2,axis.height()/2);
+            QCOMPARE(axis.copy(pane)==original.copy(pane),i!=1);
+        }
+
+    }
+};
+QTEST_MAIN(ViewTest)
+#include "viewport_test.moc"

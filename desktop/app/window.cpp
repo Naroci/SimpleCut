@@ -1,0 +1,521 @@
+#include "window.h"
+#include "object_properties.h"
+#include "appearance_palette.h"
+#include "selection_panel.h"
+#include "export_dialog.h"
+#include <QToolButton>
+#include <QListWidget>
+#include "cut_fill_picker.h"
+#include <QSignalBlocker>
+#include <QKeyEvent>
+#include <algorithm>
+#include "io/mesh_io.h"
+#include "io/export_scope.h"
+#include "io/model_export.h"
+#include "viewport/viewport.h"
+#include <QApplication>
+#include <QDir>
+#include <QDragEnterEvent>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFutureWatcher>
+#include <QHBoxLayout>
+#include <QIconEngine>
+#include <QLabel>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPushButton>
+#include <QShortcut>
+#include <QWindow>
+#include <QtConcurrentRun>
+
+namespace sc {
+namespace {
+enum class Glyph { Cube, Folder, Minus, Max, Close, Sphere, Export, Collection, Adjust, Pointer, Scissors, Move, Object };
+class Icon final : public QIconEngine {
+public:
+    explicit Icon(Glyph glyph) : glyph(glyph) {}
+    QIconEngine *clone() const override { return new Icon(glyph); }
+    void paint(QPainter *p,const QRect &r,QIcon::Mode,QIcon::State) override {
+        p->save(); p->setRenderHint(QPainter::Antialiasing);
+        p->translate(r.topLeft()); p->scale(r.width()/32.,r.height()/32.);
+        p->setPen(QPen(glyph==Glyph::Cube ? QColor("#198dff") : QColor("#f4f4f4"),2,
+                       Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        auto line=[&](std::initializer_list<QPointF> points) {
+            p->drawPolyline(points.begin(),int(points.size()));
+        };
+        switch (glyph) {
+        case Glyph::Cube:
+            line({{16,2},{28,8},{28,23},{16,30},{4,23},{4,8},{16,2}});
+            line({{4,8},{16,15},{28,8}}); line({{16,15},{16,30}}); break;
+        case Glyph::Folder:
+            line({{2,25},{2,7},{11,7},{14,10},{25,10},{25,14}});
+            line({{2,25},{7,14},{30,14},{25,26},{2,26}}); break;
+        case Glyph::Sphere: {
+            QLinearGradient gradient(2,2,28,30);
+            gradient.setColorAt(0,QColor("#ffffff")); gradient.setColorAt(.5,QColor("#bfc4ca"));
+            p->setPen(Qt::NoPen); p->setBrush(gradient); p->drawEllipse(QRectF(2,2,28,28));
+            p->setBrush(QColor("#4a5865")); p->drawPie(QRectF(2,2,28,28),-90*16,180*16);
+            break;
+        }
+        case Glyph::Export:
+            line({{3,18},{3,27},{29,27},{29,18}}); line({{16,20},{16,4}});
+            line({{10,11},{16,4},{22,11}}); break;
+        case Glyph::Collection:
+            line({{2,12},{12,7},{22,12},{12,17},{2,12}});
+            line({{2,17},{12,22},{21,17}}); line({{2,22},{12,27},{20,23}});
+            line({{27,22},{27,6}}); line({{23,10},{27,6},{31,10}}); break;
+        case Glyph::Adjust:
+            for(auto [y,x]:{std::pair{8,14},std::pair{16,7},std::pair{24,12}}) {
+                line({{2.,double(y)},{20.,double(y)}}); p->setBrush(QColor("#292a2c")); p->drawEllipse(QPointF(x,y),2.3,2.3);
+            }
+            line({{23,13},{27,17},{31,13}}); break;
+        case Glyph::Object:
+            line({{16,3},{28,9},{28,23},{16,29},{4,23},{4,9},{16,3}});
+            line({{4,9},{16,15},{28,9}}); line({{16,15},{16,29}}); break;
+        case Glyph::Scissors:
+            p->drawEllipse(QRectF(3,5,8,8)); p->drawEllipse(QRectF(3,19,8,8));
+            line({{10,11},{27,24}}); line({{10,21},{27,7}}); break;
+        case Glyph::Move:
+            line({{16,3},{16,29}}); line({{3,16},{29,16}});
+            line({{12,7},{16,3},{20,7}}); line({{12,25},{16,29},{20,25}});
+            line({{7,12},{3,16},{7,20}}); line({{25,12},{29,16},{25,20}}); break;
+        case Glyph::Pointer:
+            p->setBrush(Qt::white); p->setPen(Qt::NoPen);
+            p->drawPolygon(QPolygonF{{6,2},{27,20},{18,20},{22,28},{17,30},{13,21},{6,27}});
+            break;
+        case Glyph::Minus: line({{7,17},{25,17}}); break;
+        case Glyph::Max: p->drawRect(QRectF(7,7,18,18)); break;
+        case Glyph::Close: line({{7,7},{25,25}}); line({{25,7},{7,25}}); break;
+        }
+        p->restore();
+    }
+    QPixmap pixmap(const QSize &s,QIcon::Mode mode,QIcon::State state) override {
+        QPixmap result(s); result.fill(Qt::transparent); QPainter p(&result);
+        paint(&p,QRect(QPoint(),s),mode,state); return result;
+    }
+private:
+    Glyph glyph;
+};
+QIcon icon(Glyph glyph) { return QIcon(new Icon(glyph)); }
+struct LoadResult { std::shared_ptr<Model> model; std::shared_ptr<MeshSelection> topology; QString error; };
+}
+Window::Window() {
+    setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+    setWindowTitle("SimpleCut"); setWindowIcon(icon(Glyph::Cube));
+    setAcceptDrops(true); setMinimumSize(660,370); resize(1054,896);
+    setObjectName("shell");
+    auto *body=new QVBoxLayout(this);
+    body->setContentsMargins(1,1,1,1); body->setSpacing(0);
+    titleBar=new QWidget; titleBar->setObjectName("title"); titleBar->setFixedHeight(42);
+    auto *title=new QHBoxLayout(titleBar); title->setContentsMargins(19,0,3,0); title->setSpacing(7);
+    auto *logo=new QLabel; logo->setPixmap(icon(Glyph::Cube).pixmap(29,29));
+    title->addWidget(logo); auto *name=new QLabel("SimpleCut"); name->setObjectName("name");
+    title->addWidget(name); title->addStretch();
+    auto systemButton=[&](Glyph glyph,const QString &label,auto handler) {
+        auto *button=new QPushButton(icon(glyph),QString()); button->setAccessibleName(label);
+        button->setFixedSize(46,40); button->setIconSize({22,22}); button->setFocusPolicy(Qt::NoFocus);
+        title->addWidget(button); connect(button,&QPushButton::clicked,this,handler);
+        return button;
+    };
+    systemButton(Glyph::Minus,"Minimieren",&Window::showMinimized);
+    systemButton(Glyph::Max,"Maximieren oder wiederherstellen",&Window::toggleMaximized);
+    systemButton(Glyph::Close,"Schließen",&Window::close)->setObjectName("close");
+    body->addWidget(titleBar);
+
+    auto *bar=new QWidget; bar->setObjectName("bar"); bar->setFixedHeight(63);
+    auto *row=new QHBoxLayout(bar); row->setContentsMargins(21,0,19,0); row->setSpacing(0);
+    auto *open=new QPushButton(icon(Glyph::Folder)," Öffnen"); open->setObjectName("open");
+    open->setIconSize({32,32}); row->addWidget(open);
+    connect(open,&QPushButton::clicked,this,&Window::chooseFile);
+    row->addSpacing(18);
+    auto *exportButton=new QPushButton(icon(Glyph::Export)," Exportieren");
+    exportButton->setObjectName("exportButton"); exportButton->setIconSize({27,27});
+    row->addWidget(exportButton); connect(exportButton,&QPushButton::clicked,this,[this]{exportFile();});
+    row->addSpacing(12);
+    collectionButton=new QPushButton(icon(Glyph::Collection)," Collection exportieren");
+    collectionButton->setObjectName("collectionExport");
+    collectionButton->setAccessibleName("Collection exportieren");
+    collectionButton->setToolTip("Collection exportieren – eine Datei pro Objekt");
+    collectionButton->setIconSize({24,24});
+    row->addWidget(collectionButton);
+    connect(collectionButton,&QPushButton::clicked,this,[this]{exportFile(true);});
+    row->addSpacing(22); auto *divider=new QWidget; divider->setFixedSize(1,26); divider->setObjectName("separator");
+    row->addWidget(divider); row->addSpacing(21);
+    filename=new QLabel; filename->setMinimumWidth(0); filename->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    filename->setTextFormat(Qt::PlainText); row->addWidget(filename,1); row->addSpacing(12);
+    appearanceButton=new QPushButton(icon(Glyph::Sphere),QString());
+    appearanceButton->setObjectName("appearanceButton"); appearanceButton->setFixedSize(40,38);
+    appearanceButton->setIconSize({26,26}); appearanceButton->setCheckable(true);
+    appearanceButton->setToolTip("Shader und Beleuchtung"); appearanceButton->setAccessibleName(appearanceButton->toolTip());
+    row->addWidget(appearanceButton); row->addSpacing(12);
+    auto modeButton=[&](const QString &text,const QString &id) {
+        auto *b=new QPushButton(text); b->setObjectName(id); b->setCheckable(true); b->setFixedSize(116,38);
+        row->addWidget(b); return b;
+    };
+    single=modeButton("Einzel","single"); quad=modeButton("Quad View","quad");
+    single->setChecked(true);
+    body->addWidget(bar);
+    auto *work=new QHBoxLayout; work->setSpacing(0); body->addLayout(work,1);
+    auto *rail=new QWidget; rail->setObjectName("toolRail"); rail->setFixedWidth(64);
+    auto *tools=new QVBoxLayout(rail); tools->setContentsMargins(5,9,5,0);
+    auto *select=new QToolButton; select->setObjectName("selectionTool");
+    select->setText("Auswahl"); select->setIcon(icon(Glyph::Pointer)); select->setIconSize({24,24});
+    select->setToolButtonStyle(Qt::ToolButtonTextUnderIcon); select->setFixedSize(53,54);
+    select->setCheckable(true); select->setAccessibleName("Auswahl");
+    select->setToolTip("Teileauswahl · Mausrad ändert den Bereich");
+    tools->addWidget(select);
+    auto *adjust=new QToolButton; adjust->setIcon(icon(Glyph::Adjust)); adjust->setIconSize({31,28});
+    adjust->setCheckable(true); adjust->setAccessibleName("Feineinstellungen"); adjust->setToolTip("Feineinstellungen");
+    adjust->setObjectName("selectionSettings"); adjust->setFixedSize(53,31); adjust->hide();
+    tools->addWidget(adjust);
+    auto toolButton=[&](QString id,QString name,Glyph glyph) {
+        auto *b=new QToolButton; b->setObjectName(id); b->setText(name); b->setIcon(icon(glyph));
+        b->setIconSize({24,24}); b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        b->setFixedSize(53,54); b->setCheckable(true); tools->addWidget(b); return b;
+    };
+    auto *cut=toolButton("cutTool","Schneiden",Glyph::Scissors);
+    auto *move=toolButton("moveTool","Bewegen",Glyph::Move);
+    tools->addStretch(); work->addWidget(rail);
+    auto *middle=new QVBoxLayout; middle->setSpacing(0); work->addLayout(middle,1);
+    viewport=new Viewport; middle->addWidget(viewport,1);
+    properties=new ObjectProperties(icon(Glyph::Cube)); middle->addWidget(properties);
+    connect(viewport,&Viewport::translationPreview,properties,&ObjectProperties::setOffset);
+    auto *browser=new QWidget; browser->setObjectName("objectBrowser"); browser->setFixedWidth(186);
+    auto *listLayout=new QVBoxLayout(browser); listLayout->setSpacing(2); listLayout->setContentsMargins(5,5,4,5);
+    auto *heading=new QLabel("Objekte"); heading->setObjectName("objectHeading"); listLayout->addWidget(heading);
+    objects=new QListWidget; objects->setObjectName("objects"); objects->setMouseTracking(true);
+    objects->setIconSize({16,16}); objects->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    objects->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    listLayout->addWidget(objects); work->addWidget(browser);
+    objects->viewport()->installEventFilter(this);
+    connect(objects,&QListWidget::itemClicked,this,[this](QListWidgetItem *item){viewport->selectObject(objects->row(item)); executeCut->setEnabled(viewport->canCut());});
+    connect(objects,&QListWidget::itemActivated,this,[this](QListWidgetItem *item){viewport->selectObject(objects->row(item)); executeCut->setEnabled(viewport->canCut());});
+    connect(viewport,&Viewport::activeObjectChanged,this,[this](int id){QSignalBlocker guard(objects); objects->setCurrentRow(id);
+        properties->setObject(model && id>=0 ? &model->parts.at(id) : nullptr,currentPath);});
+    connect(viewport,&Viewport::selectionCommitted,this,[this]{
+        if(busy || applyingHistory || history.empty()) return;
+        auto state=history.current();
+        state.selection=viewport->selectionBookmark();
+        history.push(std::move(state));
+        executeCut->setEnabled(viewport->canCut());
+    });
+    auto *cutPanel=new QFrame(viewport); cutPanel->setObjectName("cutPanel"); cutPanel->hide();
+    auto *cutLayout=new QVBoxLayout(cutPanel); cutLayout->setContentsMargins(10,9,10,9);
+    cutLayout->addWidget(new QLabel("Schnittflächen"));
+    auto *fill=new CutFillPicker;
+    cutLayout->addWidget(fill);
+    executeCut=new QPushButton("Auswahl abtrennen"); executeCut->setObjectName("executeCut");
+    cutLayout->addWidget(executeCut);
+    connect(executeCut,&QPushButton::clicked,this,[this,fill] {
+        if(!viewport->canCut()) return;
+        const auto mode=fill->value();
+        editModel([source=model,faces=viewport->confirmedFaces(),mode]{
+            auto result=cutSelection(*source,faces,mode);
+            return GeometryEdit{GeometryPose(result.model),result.model,result.detached};
+        });
+    });
+    connect(viewport,&Viewport::translateObject,this,[this](int id,QVector3D delta){
+        if(busy || history.empty()) return;
+        auto pose=history.current().geometry;
+        QMatrix4x4 translation; translation.translate(delta);
+        auto &transform=pose.transforms[id];
+        transform.matrix=translation*transform.matrix;
+        if(transform.matrix.isIdentity()) pose.transforms.remove(id);
+        editModel([pose,id]{return GeometryEdit{pose,pose.materialize(),id};});
+    });
+    auto toggleTool=[=,this](QToolButton *button,EditTool type,bool on) {
+        if(on) for(auto *other:{select,cut,move}) if(other!=button) other->setChecked(false);
+        viewport->setTool(on?type:EditTool::None);
+        bool cutting=cut->isChecked(); cutPanel->setVisible(cutting);
+        if(cutting) {
+            tools->activate();
+            cutPanel->adjustSize(); placeCutPanel();
+            cutPanel->raise(); executeCut->setEnabled(viewport->canCut());
+        }
+    };
+    connect(select,&QToolButton::toggled,this,[=](bool on){toggleTool(select,EditTool::Select,on);});
+    connect(cut,&QToolButton::toggled,this,[=](bool on){toggleTool(cut,EditTool::Cut,on);});
+    connect(move,&QToolButton::toggled,this,[=](bool on){toggleTool(move,EditTool::Move,on);});
+    auto *fine=new SelectionPanel(viewport);
+    connect(select,&QToolButton::toggled,adjust,&QWidget::setVisible);
+    connect(select,&QToolButton::toggled,this,[adjust](bool on){if(!on) adjust->setChecked(false);});
+    connect(adjust,&QToolButton::toggled,this,[this,adjust,fine](bool on){
+        fine->move(0,adjust->mapToGlobal(QPoint()).y()-viewport->mapToGlobal(QPoint()).y());
+        fine->setVisible(on); if(on) fine->raise();
+    });
+    connect(fine,&SelectionPanel::changed,this,[this,fine]{viewport->setSelectionOptions(fine->options());});
+    palette=new AppearancePalette(viewport);
+    connect(palette,&AppearancePalette::changed,this,[this]{
+        viewport->setAppearance(palette->settings());
+        properties->setBaseColor(palette->settings().baseColor);
+        if(!busy && !applyingHistory && !history.empty()) {
+            auto state=history.current();
+            state.appearance=palette->settings();
+            history.push(std::move(state));
+        }
+    });
+    connect(appearanceButton,&QPushButton::toggled,this,[this](bool open){
+        placePalette(); palette->setVisible(open);
+        if (open) palette->raise(); else viewport->setFocus();
+    });
+    auto setMode=[this](bool enabled) {
+        viewport->setQuad(enabled); single->setChecked(!enabled); quad->setChecked(enabled);
+        viewport->setFocus();
+    };
+    connect(single,&QPushButton::clicked,this,[setMode]{setMode(false);});
+    connect(quad,&QPushButton::clicked,this,[setMode]{setMode(true);});
+    connect(viewport,&Viewport::quadChanged,this,[this](bool on){single->setChecked(!on);quad->setChecked(on);});
+    auto historyShortcut=[this](QKeySequence key,int direction) {
+        new QShortcut(key,this,[this,direction]{stepHistory(direction);});
+    };
+    historyShortcut(Qt::CTRL|Qt::Key_Z,-1);
+    historyShortcut(Qt::CTRL|Qt::Key_Y,1);
+    historyShortcut(Qt::CTRL|Qt::SHIFT|Qt::Key_Z,1);
+#ifdef Q_OS_MACOS
+    // Qt maps CTRL to Command on macOS. Also accept the physical Control key.
+    historyShortcut(Qt::META|Qt::Key_Z,-1);
+    historyShortcut(Qt::META|Qt::Key_Y,1);
+#endif
+    new QShortcut(QKeySequence::Open,this,[this]{chooseFile();});
+    new QShortcut(QKeySequence::SaveAs,this,[this]{exportFile();});
+    new QShortcut(QKeySequence::Save,this,[this]{exportFile();});
+    connect(viewport,&Viewport::graphicsError,this,[this](const QString &error){
+        QMessageBox::warning(this,"3D-Ansicht",error);
+    },Qt::QueuedConnection);
+    setStyleSheet(R"(
+        QWidget#shell {background:#69696b;}
+        QWidget#title {background:#202124;}
+        QWidget#toolRail {background:#242528; border-right:1px solid #64656a;}
+        QToolButton#selectionTool,QToolButton#cutTool,QToolButton#moveTool {background:transparent; color:white; border:1px solid transparent; border-radius:5px; font:12px Arial;}
+        QToolButton#selectionSettings {background:#28292c;border:1px solid #686a70;border-radius:4px;}
+        QToolButton#selectionTool:hover,QToolButton#cutTool:hover,QToolButton#moveTool:hover {background:#35383b;}
+        QToolButton#selectionTool:checked,QToolButton#cutTool:checked,QToolButton#moveTool:checked {background:#087afa; border-color:#3895ff;}
+        QWidget#objectBrowser {background:#242528;border-left:1px solid #505357;}
+        QLabel#objectHeading {font:14px Arial;padding:6px;color:#d9dcdf;}
+        QListWidget#objects {background:transparent;border:0;color:#d8dade;font:12px Arial;outline:0;}
+        QListWidget#objects::item {height:27px;padding-left:4px;}
+        QListWidget#objects::item:hover {background:#393c40;}
+        QListWidget#objects::item:selected {background:#344e67;color:white;}
+        QFrame#cutPanel {background:#25272a;border:1px solid #595c61;border-radius:4px;}
+        QFrame#cutPanel QLabel {color:#e0e1e3;font:14px Arial;}
+        QFrame#cutPanel QPushButton {font:13px Arial;background:#303236;border:1px solid #62656a;border-radius:3px;padding:5px;}
+        QFrame#cutPanel QPushButton:disabled {color:#888;}
+        QWidget#bar {background:#2a2b2d; border-bottom:1px solid #707075;}
+        QLabel,QPushButton {color:#f5f5f5; font-family:Arial,"Liberation Sans",sans-serif; font-size:18px;}
+        QLabel#name {font-size:20px;}
+        QPushButton {background:transparent; border:0; padding:0;}
+        QPushButton:hover {background:#38393c;}
+        QPushButton#appearanceButton {border:1px solid #697079; border-radius:6px; background:#252629;}
+        QPushButton#appearanceButton:checked {border:1px solid #168cff; background:#14324b;}
+        QPushButton#collectionExport {border:1px solid #64666a;border-radius:5px;padding:4px 6px;}
+        QPushButton#close:hover {background:#b43737;}
+        QWidget#separator {background:#828284;}
+        QPushButton#single,QPushButton#quad {background:#232427; border:1px solid #727377;}
+        QPushButton#single {border-top-left-radius:8px; border-bottom-left-radius:8px; border-right:0;}
+        QPushButton#quad {border-top-right-radius:8px; border-bottom-right-radius:8px; border-left:0;}
+        QPushButton#single:checked,QPushButton#quad:checked {background:#087afa; border:1px solid #3895ff; border-radius:7px;}
+    )");
+    qApp->installEventFilter(this);
+    viewport->setFocus();
+}
+void Window::toggleMaximized() { if (isMaximized()) showNormal(); else showMaximized(); }
+void Window::placePalette() {
+    if (!palette) return;
+    const int w=std::min(475,viewport->width()-20);
+    const int h=std::min(612,viewport->height()-20);
+    palette->setGeometry(viewport->width()-w-12,12,w,h);
+}
+void Window::resizeEvent(QResizeEvent *e) {
+    QWidget::resizeEvent(e);
+    if(collectionButton) collectionButton->setText(width()<900 ? QString() : QStringLiteral(" Collection exportieren"));
+    placePalette();
+    if (isMaximized()) { clearMask(); return; }
+    QPainterPath shape; shape.addRoundedRect(QRectF(rect()),9,9);
+    setMask(QRegion(shape.toFillPolygon().toPolygon()));
+}
+void Window::placeCutPanel() {
+    auto *panel=viewport->findChild<QFrame*>("cutPanel");
+    if(!panel || !panel->isVisible()) return;
+    auto *tool=findChild<QToolButton*>("cutTool");
+    int y=viewport->mapFromGlobal(tool->mapToGlobal(QPoint())).y();
+    panel->move(4,std::clamp(y,0,std::max(0,viewport->height()-panel->height())));
+}
+bool Window::eventFilter(QObject *obj,QEvent *event) {
+    if(obj==viewport && event->type()==QEvent::Resize) placeCutPanel();
+    if(objects && obj==objects->viewport()) {
+        if(event->type()==QEvent::Leave) viewport->hoverObject(-1);
+        if(event->type()==QEvent::MouseMove) {
+            auto *item=objects->itemAt(static_cast<QMouseEvent*>(event)->position().toPoint());
+            viewport->hoverObject(item?objects->row(item):-1);
+        }
+    }
+    auto *w=qobject_cast<QWidget*>(obj);
+    if (!w || w->window()!=this) return false;
+    if (palette && palette->isVisible()) {
+        if (event->type()==QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key()==Qt::Key_Escape) {
+            appearanceButton->setChecked(false); return true;
+        }
+        if (event->type()==QEvent::MouseButtonPress && w!=appearanceButton && w!=palette && !palette->isAncestorOf(w))
+            appearanceButton->setChecked(false);
+    }
+    if (event->type()!=QEvent::MouseButtonPress && event->type()!=QEvent::MouseButtonDblClick) return false;
+    auto *e=static_cast<QMouseEvent*>(event);
+    if (e->button()!=Qt::LeftButton || !windowHandle()) return false;
+    auto pt=mapFromGlobal(e->globalPosition().toPoint());
+    Qt::Edges edges;
+    if (pt.x()<5) edges|=Qt::LeftEdge;
+    if (pt.x()>=width()-5) edges|=Qt::RightEdge;
+    if (pt.y()<5) edges|=Qt::TopEdge;
+    if (pt.y()>=height()-5) edges|=Qt::BottomEdge;
+    if (!isMaximized() && edges && windowHandle()->startSystemResize(edges)) return true;
+    if ((w==titleBar || titleBar->isAncestorOf(w)) && !qobject_cast<QPushButton*>(w)) {
+        if (event->type()==QEvent::MouseButtonDblClick) toggleMaximized();
+        else windowHandle()->startSystemMove();
+        return true;
+    }
+    return false;
+}
+void Window::refreshObjects() {
+    QSignalBlocker guard(objects); objects->clear();
+    for(auto &part:model->parts) {
+        auto *item=new QListWidgetItem(icon(Glyph::Object),part.name,objects);
+        item->setToolTip(part.name);
+    }
+}
+void Window::restoreState(int index) {
+    const auto &target=history.at(index);
+    applyingHistory=true;
+    viewport->restoreSelection(target.selection);
+    palette->restoreSettings(target.appearance);
+    viewport->setAppearance(target.appearance);
+    properties->setBaseColor(target.appearance.baseColor);
+    executeCut->setEnabled(viewport->canCut());
+    history.seek(index);
+    applyingHistory=false;
+}
+
+void Window::stepHistory(int direction) {
+    if(history.empty() || (busy && !changingGeometry)) return;
+    pendingHistory.push_back(direction);
+    if(!busy) processHistory();
+}
+
+void Window::processHistory() {
+    if(busy || pendingHistory.empty()) return;
+    int target=history.index();
+    for(int direction:pendingHistory)
+        target=std::clamp(target+direction,0,history.last());
+    pendingHistory.clear();
+    viewport->cancelTranslation();
+    if(target==history.index()) return;
+    const auto &pose=history.at(target).geometry;
+    if(pose==history.current().geometry) {
+        restoreState(target);
+        return;
+    }
+    editModel([pose]{return GeometryEdit{pose,pose.materialize(),-1};},target);
+}
+
+void Window::editModel(std::function<GeometryEdit()> operation,int historyIndex) {
+    if(busy || !model) return;
+    changingGeometry=true;
+    setBusy(true);
+    struct Edited { GeometryEdit result; std::shared_ptr<MeshSelection> topology; QString error; };
+    auto *job=new QFutureWatcher<Edited>(this);
+    connect(job,&QFutureWatcher<Edited>::finished,this,[this,job,historyIndex] {
+        auto edited=job->result(); job->deleteLater();
+        if(!edited.error.isEmpty()) {
+            pendingHistory.clear(); changingGeometry=false; setBusy(false);
+            viewport->cancelTranslation(); QMessageBox::warning(this,"Modell bearbeiten",edited.error); return;
+        }
+        model=edited.result.model;
+        viewport->setModel(model,edited.topology,true);
+        refreshObjects();
+        if(historyIndex>=0) {
+            restoreState(historyIndex);
+        } else {
+            viewport->selectObject(edited.result.activeObject);
+            history.push({std::move(edited.result.pose),viewport->selectionBookmark(),palette->settings()});
+        }
+        executeCut->setEnabled(viewport->canCut());
+        changingGeometry=false; setBusy(false); viewport->setFocus();
+        processHistory();
+    });
+    job->setFuture(QtConcurrent::run([operation=std::move(operation)] {
+        try { auto r=operation(); return Edited{r,std::make_shared<MeshSelection>(*r.model),{}}; }
+        catch(const std::exception &e) {return Edited{{GeometryPose{},nullptr,-1},{},QString::fromUtf8(e.what())};}
+    }));
+}
+void Window::setBusy(bool value) { busy=value; viewport->setEnabled(!value); objects->setEnabled(!value); setCursor(value?Qt::WaitCursor:Qt::ArrowCursor); }
+void Window::chooseFile() {
+    if (busy) return;
+    auto path=QFileDialog::getOpenFileName(this,"Modell öffnen",{}, "3D-Modelle (*.stl *.STL *.obj *.OBJ);;Alle Dateien (*)");
+    if (!path.isEmpty()) openPath(path);
+}
+void Window::openPath(const QString &path) {
+    if (busy) return;
+    setBusy(true);
+    auto *job=new QFutureWatcher<LoadResult>(this);
+    connect(job,&QFutureWatcher<LoadResult>::finished,this,[this,job,path]{
+        auto result=job->result(); job->deleteLater();
+        if (!result.model) { setBusy(false); QMessageBox::warning(this,"Öffnen",result.error); return; }
+        model=std::move(result.model); currentPath=path;
+        filename->setText(QFileInfo(path).fileName()); filename->setToolTip(filename->text());
+        palette->resetBase(std::ranges::any_of(model->parts,[](const Part &p){return !p.materialColor;}));
+        viewport->setModel(model,result.topology); refreshObjects(); executeCut->setEnabled(false);
+        pendingHistory.clear();
+        history.reset({GeometryPose(model),viewport->selectionBookmark(),palette->settings()});
+        setBusy(false); viewport->setFocus();
+    });
+    job->setFuture(QtConcurrent::run([path]{
+        try {
+            auto loaded=readModel(path);
+            for(size_t i=0;i<loaded->parts.size();++i) {
+                auto &name=loaded->parts[i].name;
+                if(name.isEmpty() || (loaded->parts.size()==1 && QFileInfo(path).suffix().compare("stl",Qt::CaseInsensitive)==0))
+                    name=QFileInfo(path).completeBaseName()+(i?QString("_%1").arg(i+1):QString());
+            }
+            return LoadResult{loaded,std::make_shared<MeshSelection>(*loaded),{}};
+        }
+        catch (const std::exception &e) { return LoadResult{{},{},QString::fromUtf8(e.what())}; }
+    }));
+}
+void Window::exportFile(bool collectionOnly) {
+    if (busy || !model) return;
+    QWidget shade(this);
+    shade.setAttribute(Qt::WA_StyledBackground);
+    shade.setStyleSheet("background:rgba(0,0,0,72);");
+    shade.setGeometry(rect()); shade.show(); shade.raise();
+    ExportDialog dialog(currentPath,*model,!viewport->confirmedFaces().empty(),icon(Glyph::Folder),this,collectionOnly);
+    if(dialog.exec()!=QDialog::Accepted) return;
+    const auto path=dialog.outputPath();
+    setBusy(true);
+    auto *job=new QFutureWatcher<QString>(this);
+    connect(job,&QFutureWatcher<QString>::finished,this,[this,job]{
+        const auto error=job->result(); job->deleteLater(); setBusy(false);
+        if (!error.isEmpty()) QMessageBox::warning(this,"Exportieren",error);
+    });
+    const auto scope=dialog.scope();
+    auto faces=scope==ExportScope::Selection ? viewport->confirmedFaces() : std::vector<int>{};
+    job->setFuture(QtConcurrent::run([document=model,path,base=palette->settings().baseColor,
+                                     scope,faces=std::move(faces),source=currentPath,suffix=dialog.suffix()]{
+        try {
+            if(scope==ExportScope::Collection) writeCollection(*document,source,suffix,QDir(path),base);
+            else if(scope==ExportScope::Selection) writeModel(selectedGeometry(*document,faces),path,base);
+            else writeModel(*document,path,base);
+            return QString{};
+        }
+        catch (const std::exception &e) { return QString::fromUtf8(e.what()); }
+    }));
+}
+void Window::dragEnterEvent(QDragEnterEvent *e) {
+    if (!busy && e->mimeData()->hasUrls() && e->mimeData()->urls().first().isLocalFile()) e->acceptProposedAction();
+}
+void Window::dropEvent(QDropEvent *e) {
+    if (!e->mimeData()->urls().isEmpty()) openPath(e->mimeData()->urls().first().toLocalFile());
+}
+}

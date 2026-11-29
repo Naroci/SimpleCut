@@ -1,0 +1,21 @@
+{
+  "version": 5,
+  "configurePresets": [
+    {"name":"base","hidden":true,"generator":"Ninja","binaryDir":"${sourceDir}/build/${presetName}","cacheVariables":{"CMAKE_BUILD_TYPE":"Release","CMAKE_INSTALL_PREFIX":"${sourceDir}/dist/${presetName}"}},
+    {"name":"linux","inherits":"base","displayName":"Linux native","condition":{"type":"equals","lhs":"${hostSystemName}","rhs":"Linux"}},
+    {"name":"windows","inherits":"base","displayName":"Windows native","condition":{"type":"equals","lhs":"${hostSystemName}","rhs":"Windows"},"cacheVariables":{"SIMPLECUT_BUILD_ASSIMP":"ON"}},
+    {"name":"macos","inherits":"base","displayName":"macOS native","condition":{"type":"equals","lhs":"${hostSystemName}","rhs":"Darwin"},"cacheVariables":{"SIMPLECUT_BUILD_ASSIMP":"ON"}},
+    {"name":"cross","hidden":true,"inherits":"base","condition":{"type":"equals","lhs":"${hostSystemName}","rhs":"Linux"},"cacheVariables":{"QT_HOST_PATH":"$env{QT_HOST_PATH}","Qt6_DIR":"$env{QT_TARGET_PATH}/lib/cmake/Qt6","SIMPLECUT_BUILD_ASSIMP":"ON","BUILD_TESTING":"OFF"}},
+    {"name":"linux-windows","inherits":"cross","toolchainFile":"${sourceDir}/cmake/toolchains/mingw64.cmake","displayName":"Linux to Windows x86_64"},
+    {"name":"linux-macos","inherits":"cross","toolchainFile":"${sourceDir}/cmake/toolchains/osxcross.cmake","displayName":"Linux to macOS"}
+  ],
+  "buildPresets": [
+    {"name":"linux","configurePreset":"linux"},{"name":"windows","configurePreset":"windows"},{"name":"macos","configurePreset":"macos"},
+    {"name":"linux-windows","configurePreset":"linux-windows"},{"name":"linux-macos","configurePreset":"linux-macos"}
+  ],
+  "testPresets": [
+    {"name":"linux","configurePreset":"linux","output":{"outputOnFailure":true}},
+    {"name":"windows","configurePreset":"windows","output":{"outputOnFailure":true}},
+    {"name":"macos","configurePreset":"macos","output":{"outputOnFailure":true}}
+  ]
+}

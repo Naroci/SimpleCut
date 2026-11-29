@@ -1,0 +1,58 @@
+#pragma once
+#include "edit/model_edit.h"
+#include "edit/document_history.h"
+#include <functional>
+#include <QWidget>
+#include <memory>
+class QListWidget;
+class QLabel;
+class QPushButton;
+namespace sc {
+class Viewport;
+class ObjectProperties;
+class AppearancePalette;
+class Window : public QWidget {
+    Q_OBJECT
+public:
+    Window();
+    void openPath(const QString &path);
+protected:
+    bool eventFilter(QObject *, QEvent *) override;
+    void dragEnterEvent(QDragEnterEvent *) override;
+    void dropEvent(QDropEvent *) override;
+    void resizeEvent(QResizeEvent *) override;
+private:
+    Viewport *viewport;
+    ObjectProperties *properties;
+    AppearancePalette *palette=nullptr;
+    QPushButton *collectionButton=nullptr;
+    QPushButton *appearanceButton=nullptr;
+    void placePalette();
+    void placeCutPanel();
+    QWidget *titleBar;
+    QLabel *filename;
+    QPushButton *single, *quad;
+    std::shared_ptr<const Model> model;
+    QString currentPath;
+    bool busy = false;
+    QListWidget *objects=nullptr;
+    QPushButton *executeCut;
+    void refreshObjects();
+    struct GeometryEdit {
+        GeometryPose pose;
+        std::shared_ptr<const Model> model;
+        int activeObject;
+    };
+    DocumentHistory history;
+    std::vector<int> pendingHistory;
+    bool changingGeometry=false,applyingHistory=false;
+    void editModel(std::function<GeometryEdit()> operation,int historyIndex=-1);
+    void stepHistory(int direction);
+    void processHistory();
+    void restoreState(int index);
+    void chooseFile();
+    void exportFile(bool collectionOnly=false);
+    void toggleMaximized();
+    void setBusy(bool value);
+};
+}

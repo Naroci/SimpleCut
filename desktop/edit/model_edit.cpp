@@ -1,0 +1,254 @@
+#include "model_edit.h"
+#include "cut_caps.h"
+#include <algorithm>
+#include <map>
+#include <set>
+#include <stdexcept>
+
+namespace sc {
+namespace {
+using Id=uint32_t;
+using Edge=std::pair<Id,Id>;
+struct Incidence { int counts[2]{}; Edge selected{},rest{}; };
+
+std::vector<Ring> seamLoops(const std::map<Edge,Incidence> &edges) {
+    std::multimap<Id,Id> next;
+    for(auto &[key,e]:edges) {
+        if(!e.counts[0] || !e.counts[1]) continue;
+        if(e.counts[0]!=1 || e.counts[1]!=1 || e.selected.first!=e.rest.second)
+            throw std::runtime_error("Uneindeutige Schnittkante. Auswahl anpassen oder offen abtrennen.");
+        next.emplace(e.selected.second,e.selected.first);
+    }
+    std::vector<Ring> loops;
+    while(!next.empty()) {
+        Ring path;
+        std::map<Id,size_t> active;
+        Id v=next.begin()->first;
+        for(;;) {
+            if(auto it=active.find(v);it!=active.end()) {
+                auto start=it->second;
+                if(path.size()-start<3) throw std::runtime_error("Entarteter Schnittrand.");
+                loops.emplace_back(path.begin()+start,path.end());
+                for(auto w:loops.back()) active.erase(w);
+                path.resize(start);
+                if(path.empty()) break;
+            }
+            auto edge=next.find(v);
+            if(edge==next.end()) throw std::runtime_error("Offener Schnittverlauf. Zum Füllen einen geschlossenen Bereich auswählen.");
+            active[v]=path.size(); path.push_back(v);
+            v=edge->second; next.erase(edge);
+        }
+    }
+    return loops;
+}
+
+// Keep the original render vertex identity (including split normals). Position
+// welding is only for tracing cut loops and must never smooth the outer shell.
+struct SurfaceSide {
+    Part part;
+    std::vector<Id> triangles;
+    std::vector<int> local;
+
+    SurfaceSide(const Part &source, QString name) : local(source.positions.size(),-1) {
+        part.materialColor=source.materialColor;
+        part.orientation=source.orientation;
+        part.name=std::move(name);
+    }
+
+    void triangle(const Part &source,const Triangle &ids) {
+        for(Id id:ids) {
+            auto &mapped=local.at(id);
+            if(mapped<0) {
+                mapped=int(part.positions.size());
+                part.positions.push_back(source.positions[id]);
+                if(!source.normals.empty()) part.normals.push_back(source.normals[id]);
+            }
+            triangles.push_back(Id(mapped));
+        }
+    }
+
+    void appendCap(const std::vector<QVector3D> &points,const std::vector<Triangle> &patch,bool reverse,CutFill fill) {
+        if(patch.empty()) return;
+        if(part.normals.empty()) part.normals.resize(part.positions.size(),QVector3D(0,0,1));
+        const size_t firstCap=part.positions.size();
+        std::map<Id,Id> capVertices;
+        for(auto tri:patch) {
+            if(reverse) std::swap(tri[1],tri[2]);
+            auto n=QVector3D::crossProduct(points[tri[1]]-points[tri[0]],points[tri[2]]-points[tri[0]]);
+            // A planar lid has a hard edge against its connecting strip.
+            // A form-following patch shares normals only within the new cap.
+            const auto faceNormal=fill==CutFill::Flat ? n.normalized() : QVector3D{};
+            for(auto id:tri) {
+                Id index=Id(part.positions.size());
+                if(fill==CutFill::Flat) {
+                    part.positions.push_back(points[id]);
+                    part.normals.push_back(faceNormal);
+                } else {
+                    auto [it,added]=capVertices.try_emplace(id,index);
+                    index=it->second;
+                    if(added) {
+                        part.positions.push_back(points[id]);
+                        part.normals.emplace_back();
+                    }
+                    part.normals[index]+=n;
+                }
+                part.corners.push_back(index);
+                triangles.push_back(index);
+            }
+            part.faceSizes.push_back(3);
+        }
+        if(fill!=CutFill::Flat) for(size_t i=firstCap;i<part.normals.size();++i) part.normals[i].normalize();
+    }
+};
+
+// Copy complete original polygons for OBJ and wireframe. Only a polygon
+// crossed by the selection needs the renderer's triangulation.
+void copyPolygons(const Part &src,std::span<const Id> indices,size_t base,
+                  const std::vector<bool> &selected,size_t first,SurfaceSide (&sides)[2]) {
+    size_t f=0,corner=0;
+    // Stamp polygon membership once, including for large imported n-gons.
+    std::vector<size_t> polygon(src.positions.size());
+    auto copyTriangle=[&](size_t face) {
+        auto &out=sides[selected[first+face]];
+        out.part.faceSizes.push_back(3);
+        for(int k=0;k<3;++k)
+            out.part.corners.push_back(Id(out.local[indices[3*face+k]-base]));
+    };
+    for(auto count:src.faceSizes) {
+        if(count<3) break;
+        const size_t stop=f+(count-2);
+        if(stop>indices.size()/3) break;
+        const auto corners=std::span(src.corners).subspan(corner,count);
+        const size_t stamp=corner+1;
+        const bool side=selected[first+f];
+        bool intact=true;
+        for(auto id:corners) {
+            polygon[id]=stamp;
+            if(sides[side].local[id]<0) intact=false;
+        }
+        bool matches=true;
+        for(size_t j=f;j<stop;++j) {
+            if(selected[first+j]!=side) intact=false;
+            for(int k=0;k<3;++k) {
+                if(polygon[indices[3*j+k]-base]!=stamp) matches=false;
+            }
+        }
+        if(!matches) break;
+        if(intact) {
+            auto &out=sides[side];
+            out.part.faceSizes.push_back(count);
+            for(auto id:corners) out.part.corners.push_back(Id(out.local[id]));
+        } else {
+            for(size_t j=f;j<stop;++j) copyTriangle(j);
+        }
+        f=stop;
+        corner+=count;
+    }
+    // Importers can drop degenerate polygon corners during tessellation.
+    for(;f<indices.size()/3;++f) copyTriangle(f);
+}
+
+}
+
+CutResult cutSelection(const Model &source,std::span<const int> selection,CutFill fill) {
+    std::vector<bool> selected(source.triangles.size()/3);
+    size_t marked=0;
+    for(int id:selection) {
+        if(id<0 || size_t(id)>=selected.size()) throw std::runtime_error("Auswahl gehört nicht zum aktuellen Modell.");
+        if(!selected[id]) {selected[id]=true; ++marked;}
+    }
+    if(!marked || marked==selected.size()) throw std::runtime_error("Zum Abtrennen einen Teil des Modells auswählen.");
+    CutResult result{std::make_shared<Model>(),-1};
+    std::set<QString> names;
+    for(auto &p:source.parts) names.insert(p.name);
+    size_t first=0,base=0;
+    for(auto &part:source.parts) {
+        size_t end=first+part.triangleIndexCount/3;
+        size_t count=std::count(selected.begin()+first,selected.begin()+end,true);
+        if(count==0 || count==end-first) {
+            std::vector<Id> local;
+            for(size_t i=first*3;i<end*3;++i) local.push_back(Id(source.triangles[i]-base));
+            if(count && result.detached<0) result.detached=int(result.model->parts.size());
+            appendPart(*result.model,part,local);
+        } else {
+            std::vector<QVector3D> points;
+            std::map<std::array<float,3>,Id> unique;
+            auto stem=(part.name.isEmpty()?QString("Mesh"):part.name)+"_Auswahl";
+            auto name=stem;
+            for(int n=2;names.contains(name);++n) name=stem+QString("_%1").arg(n);
+            names.insert(name);
+            SurfaceSide sides[]{SurfaceSide(part,part.name),SurfaceSide(part,name)};
+            std::map<Edge,Incidence> edges;
+            for(size_t i=first;i<end;++i) {
+                Triangle original;
+                for(int k=0;k<3;++k) original[k]=Id(source.triangles[3*i+k]-base);
+                int side=selected[i];
+                sides[side].triangle(part,original);
+                if(fill==CutFill::Open) continue;
+                Triangle rim;
+                for(int k=0;k<3;++k) {
+                    const auto &p=part.positions[original[k]];
+                    auto [it,inserted]=unique.try_emplace({p.x(),p.y(),p.z()},Id(points.size()));
+                    if(inserted) points.push_back(p);
+                    rim[k]=it->second;
+                }
+                for(int k=0;k<3;++k) {
+                    Id a=rim[k],b=rim[(k+1)%3];
+                    if(a==b) continue;
+                    auto &e=edges[std::minmax(a,b)];
+                    ++e.counts[side]; (side?e.selected:e.rest)={a,b};
+                }
+            }
+            auto indices=std::span(source.triangles).subspan(first*3,(end-first)*3);
+            copyPolygons(part,indices,base,selected,first,sides);
+            if(fill!=CutFill::Open) {
+                const auto patch=capRings(points,seamLoops(edges),fill);
+                sides[0].appendCap(points,patch,true,fill);
+                sides[1].appendCap(points,patch,false,fill);
+            }
+            appendPart(*result.model,std::move(sides[0].part),sides[0].triangles);
+            if(result.detached<0) result.detached=int(result.model->parts.size());
+            appendPart(*result.model,std::move(sides[1].part),sides[1].triangles);
+        }
+        first=end; base+=part.positions.size();
+    }
+    return result;
+}
+
+std::shared_ptr<Model> movePart(const Model &source,int id,QVector3D delta) {
+    PartTransform transform;
+    transform.matrix.translate(delta);
+    return transformedModel(source,{{id,transform}});
+}
+
+std::shared_ptr<Model> transformedModel(const Model &source,const QMap<int,PartTransform> &transforms) {
+    if(!transforms.isEmpty() && (transforms.firstKey()<0 || size_t(transforms.lastKey())>=source.parts.size()))
+        throw std::runtime_error("Kein Objekt gewählt.");
+    auto result=std::make_shared<Model>(source);
+    size_t base=0;
+    for(int id=0;id<int(result->parts.size());++id) {
+        auto &part=result->parts[id];
+        auto it=transforms.constFind(id);
+        if(it!=transforms.cend()) {
+            const auto &matrix=it->matrix;
+            const auto normalMatrix=matrix.normalMatrix();
+            part.orientation=(it->rotation*part.orientation).normalized();
+            for(size_t i=0;i<part.positions.size();++i) {
+                auto &vertex=result->vertices[base+i];
+                vertex.position=part.positions[i]=matrix.map(part.positions[i]);
+                if(matrix.flags()>QMatrix4x4::Translation) {
+                    vertex.normal=transformNormal(normalMatrix,vertex.normal);
+                    if(!part.normals.empty()) part.normals[i]=vertex.normal;
+                }
+            }
+        }
+        base+=part.positions.size();
+    }
+    result->minimum=result->maximum=result->vertices.front().position;
+    for(auto &v:result->vertices) for(int a=0;a<3;++a) {
+        result->minimum[a]=std::min(result->minimum[a],v.position[a]);
+        result->maximum[a]=std::max(result->maximum[a],v.position[a]);
+    }
+    return result;
+}
+}

@@ -1,0 +1,136 @@
+#pragma once
+#include "core/model.h"
+#include "edit/document_history.h"
+#include "appearance/settings.h"
+#include "camera.h"
+#include "navigation.h"
+#include "selection/mesh_selection.h"
+#include <QElapsedTimer>
+#include <QPainter>
+#include <QTimer>
+#include <QVariantAnimation>
+#include <QRhiWidget>
+#include <array>
+#include <memory>
+#include <optional>
+#include <unordered_set>
+
+namespace sc {
+enum class EditTool { None, Select, Cut, Move };
+enum class SelectionChange { None, Add, Remove };
+
+class Viewport : public QRhiWidget {
+    Q_OBJECT
+public:
+    explicit Viewport(QWidget *parent = nullptr);
+    ~Viewport() override;
+    void setModel(std::shared_ptr<const Model> model, std::shared_ptr<const MeshSelection> topology,bool preserveView=false);
+    void setTool(EditTool value);
+    void setSelectionTool(bool enabled) { setTool(enabled ? EditTool::Select : EditTool::None); }
+    const std::vector<int> &confirmedFaces() const {
+        static const std::vector<int> empty;
+        return committed ? edit.faces : empty;
+    }
+    SelectionBookmark selectionBookmark() const;
+    void restoreSelection(const SelectionBookmark &state);
+    bool canCut() const;
+    void selectObject(int id);
+    void hoverObject(int id);
+    void cancelTranslation();
+    void setSelectionOptions(SelectionOptions value) { selectionOptions=value; if(!committed) edit={}; clearHover(); }
+    void setQuad(bool enabled);
+    void setAppearance(const Appearance &settings) { appearance=settings; update(); }
+    bool isQuad() const { return quad; }
+signals:
+    void activeObjectChanged(int id);
+    void selectionCommitted();
+    void translationPreview(QVector3D delta);
+    void translateObject(int id,QVector3D delta);
+    void quadChanged(bool enabled);
+    void graphicsError(QString message);
+protected:
+    void initialize(QRhiCommandBuffer *) override;
+    void render(QRhiCommandBuffer *) override;
+    void releaseResources() override;
+    void resizeEvent(QResizeEvent *) override;
+    void mousePressEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
+    void mouseMoveEvent(QMouseEvent *) override;
+    void wheelEvent(QWheelEvent *) override;
+    void keyPressEvent(QKeyEvent *) override;
+    void keyReleaseEvent(QKeyEvent *) override;
+    bool event(QEvent *) override;
+private:
+    enum class Drag { None, Orbit, Pan, Dolly, Axis, Translate };
+    EditTool tool=EditTool::None;
+    int object=-1,listHover=-1,moveAxis=-1;
+    size_t objectBase=0;
+    QVector3D pivot,moveDelta;
+    std::vector<int> objectFaces,listFaces;
+    bool objectFocused=false,hoverDirty=true,moveDirty=false;
+    void activateObject(int id,bool focus);
+    int partAtFace(int id) const;
+    std::vector<int> facesOf(int id) const;
+    void paintGizmos(QPainter &p) const;
+    struct Gpu;
+    std::unique_ptr<Gpu> gpu;
+    std::shared_ptr<const Model> model;
+    std::shared_ptr<const MeshSelection> topology;
+    bool selecting=false, selectionDirty=true;
+    int hovered=-1, previewCount=0;
+    float scrollRemainder=0;
+    Region preview;
+    SelectionOptions selectionOptions;
+    QPointF wheelAnchor;
+    bool wheelAdjusted=false;
+    std::vector<int> checkedPreview;
+    struct EditableSelection {
+        int seed=-1, count=0;
+        Region region;
+        std::vector<int> faces;
+        std::unordered_set<int> excluded, added;
+    } edit;
+    bool showingEdit=false, committed=false, wholeObjectSelection=false;
+    SelectionChange changeMode=SelectionChange::None;
+    std::vector<int> changeFaces;
+    int changeHit=-1, changeCount=0;
+    float changeScroll=0;
+    std::optional<QPointF> changeWheelAnchor;
+    Region changeRegion;
+    bool changeDirty=true;
+    QElapsedTimer dashClock;
+    QTimer dashFrame;
+    void clearChange();
+    void previewChange(QPointF pos,SelectionChange mode);
+    void refreshChangeFaces();
+    bool handleModifierKey(QKeyEvent *event,bool pressed);
+    void prepareClickOrScroll(QPointF pos);
+    int hitAt(QPointF pos) const;
+    void rememberPreview();
+    void restorePreview();
+    void applyChange();
+    void hover(QPointF pos);
+    void clearHover();
+    Appearance appearance;
+    std::array<Camera,4> cameras;
+    QWidget *overlay;
+    QVector3D halfExtent{1,1,1}, center;
+    float scale = 1;
+    bool quad = false, upload = true;
+    int active = 1, dragPane = 1;
+    Drag drag = Drag::None;
+    QPointF previous, dragStart;
+    Camera dragOrigin;
+    Qt::MouseButton dragButton=Qt::NoButton;
+    Navigation navigation;
+    QVariantAnimation transition;
+    bool apply(const NavigationAction &action,int pane);
+    void animate(int pane,Camera from);
+    void syncSides(int pane);
+    QRect paneRect(int pane, QSize size) const;
+    int paneAt(QPointF pos) const;
+    void frame(int pane);
+    void frameAll();
+    void axis(int pane, float yaw, float pitch);
+};
+}

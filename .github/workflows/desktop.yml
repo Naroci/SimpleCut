@@ -1,0 +1,44 @@
+name: SimpleCut desktop
+on:
+  workflow_dispatch:
+  push:
+    paths: ['desktop/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['desktop/**', 'cmake/**', 'CMakeLists.txt', 'CMakePresets.json', '.github/workflows/desktop.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, preset: linux, arch: linux_gcc_64}
+          - {os: windows-2022, preset: windows, arch: win64_msvc2022_64}
+          - {os: macos-15, preset: macos, arch: clang_64}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libvulkan-dev libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 xvfb
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.10.2'
+          arch: ${{ matrix.arch }}
+          modules: qtshadertools
+      - run: cmake --preset ${{ matrix.preset }} -DSIMPLECUT_BUILD_ASSIMP=ON -DSIMPLECUT_BUNDLE_LINUX_QT=ON
+      - run: cmake --build --preset ${{ matrix.preset }} --parallel 3
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1600x1100x24" ctest --preset linux --timeout 90
+      - if: runner.os != 'Linux'
+        run: ctest --preset ${{ matrix.preset }} --timeout 90
+      - run: cmake --install build/${{ matrix.preset }}
+      - name: Archive installed tree
+        working-directory: dist/${{ matrix.preset }}
+        run: cmake -E tar czf ../../SimpleCut-${{ matrix.preset }}.tar.gz --format=gnutar -- .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SimpleCut-${{ matrix.preset }}
+          path: SimpleCut-${{ matrix.preset }}.tar.gz

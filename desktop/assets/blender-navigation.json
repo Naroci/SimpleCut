@@ -1,0 +1,703 @@
+{
+  "blender": "5.0.1",
+  "preset": "Blender",
+  "inputs": {
+    "view_rotate_method": "TURNTABLE",
+    "view_rotate_sensitivity_turntable": 0.006981316953897476,
+    "view_zoom_method": "DOLLY",
+    "view_zoom_axis": "VERTICAL",
+    "invert_mouse_zoom": false,
+    "invert_zoom_wheel": false,
+    "use_zoom_to_mouse": false,
+    "use_mouse_depth_navigate": false,
+    "use_rotate_around_active": false,
+    "use_auto_perspective": true,
+    "use_mouse_emulate_3_button": false,
+    "use_emulate_numpad": false
+  },
+  "rotation_step": 15.0,
+  "smooth_ms": 200,
+  "sync_quad": false,
+  "lock_quad": true,
+  "bindings": [
+    {
+      "operator": "screen.region_quadview",
+      "event": "Q",
+      "value": "PRESS",
+      "modifiers": [
+        "ctrl",
+        "alt"
+      ],
+      "direction": "ANY",
+      "properties": {}
+    },
+    {
+      "operator": "view3d.rotate",
+      "event": "MOUSEROTATE",
+      "value": "ANY",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {}
+    },
+    {
+      "operator": "view3d.rotate",
+      "event": "MIDDLEMOUSE",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {}
+    },
+    {
+      "operator": "view3d.move",
+      "event": "MIDDLEMOUSE",
+      "value": "PRESS",
+      "modifiers": [
+        "shift"
+      ],
+      "direction": "ANY",
+      "properties": {}
+    },
+    {
+      "operator": "view3d.rotate",
+      "event": "TRACKPADPAN",
+      "value": "ANY",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {}
+    },
+    {
+      "operator": "view3d.move",
+      "event": "TRACKPADPAN",
+      "value": "ANY",
+      "modifiers": [
+        "shift"
+      ],
+      "direction": "ANY",
+      "properties": {}
+    },
+    {
+      "operator": "view3d.view_pan",
+      "event": "WHEELLEFTMOUSE",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "PANLEFT"
+      }
+    },
+    {
+      "operator": "view3d.view_pan",
+      "event": "WHEELRIGHTMOUSE",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "PANRIGHT"
+      }
+    },
+    {
+      "operator": "view3d.zoom",
+      "event": "MIDDLEMOUSE",
+      "value": "PRESS",
+      "modifiers": [
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {}
+    },
+    {
+      "operator": "view3d.view_selected",
+      "event": "NUMPAD_PERIOD",
+      "value": "PRESS",
+      "modifiers": [
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "use_all_regions": true
+      }
+    },
+    {
+      "operator": "view3d.view_selected",
+      "event": "NUMPAD_PERIOD",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {}
+    },
+    {
+      "operator": "view3d.zoom",
+      "event": "TRACKPADZOOM",
+      "value": "ANY",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {}
+    },
+    {
+      "operator": "view3d.zoom",
+      "event": "TRACKPADPAN",
+      "value": "ANY",
+      "modifiers": [
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {}
+    },
+    {
+      "operator": "view3d.zoom",
+      "event": "NUMPAD_PLUS",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "delta": 1
+      }
+    },
+    {
+      "operator": "view3d.zoom",
+      "event": "NUMPAD_MINUS",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "delta": -1
+      }
+    },
+    {
+      "operator": "view3d.zoom",
+      "event": "EQUAL",
+      "value": "PRESS",
+      "modifiers": [
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "delta": 1
+      }
+    },
+    {
+      "operator": "view3d.zoom",
+      "event": "MINUS",
+      "value": "PRESS",
+      "modifiers": [
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "delta": -1
+      }
+    },
+    {
+      "operator": "view3d.zoom",
+      "event": "WHEELINMOUSE",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "delta": 1
+      }
+    },
+    {
+      "operator": "view3d.zoom",
+      "event": "WHEELOUTMOUSE",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "delta": -1
+      }
+    },
+    {
+      "operator": "view3d.view_all",
+      "event": "HOME",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "center": false
+      }
+    },
+    {
+      "operator": "view3d.view_all",
+      "event": "HOME",
+      "value": "PRESS",
+      "modifiers": [
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "use_all_regions": true,
+        "center": false
+      }
+    },
+    {
+      "operator": "view3d.view_all",
+      "event": "C",
+      "value": "PRESS",
+      "modifiers": [
+        "shift"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "center": true
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NUMPAD_1",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "FRONT"
+      }
+    },
+    {
+      "operator": "view3d.view_orbit",
+      "event": "NUMPAD_2",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "ORBITDOWN"
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NUMPAD_3",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "RIGHT"
+      }
+    },
+    {
+      "operator": "view3d.view_orbit",
+      "event": "NUMPAD_4",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "ORBITLEFT"
+      }
+    },
+    {
+      "operator": "view3d.view_persportho",
+      "event": "NUMPAD_5",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {}
+    },
+    {
+      "operator": "view3d.view_orbit",
+      "event": "NUMPAD_6",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "ORBITRIGHT"
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NUMPAD_7",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "TOP"
+      }
+    },
+    {
+      "operator": "view3d.view_orbit",
+      "event": "NUMPAD_8",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "ORBITUP"
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NUMPAD_1",
+      "value": "PRESS",
+      "modifiers": [
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "BACK"
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NUMPAD_3",
+      "value": "PRESS",
+      "modifiers": [
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "LEFT"
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NUMPAD_7",
+      "value": "PRESS",
+      "modifiers": [
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "BOTTOM"
+      }
+    },
+    {
+      "operator": "view3d.view_pan",
+      "event": "NUMPAD_2",
+      "value": "PRESS",
+      "modifiers": [
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "PANDOWN"
+      }
+    },
+    {
+      "operator": "view3d.view_pan",
+      "event": "NUMPAD_4",
+      "value": "PRESS",
+      "modifiers": [
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "PANLEFT"
+      }
+    },
+    {
+      "operator": "view3d.view_pan",
+      "event": "NUMPAD_6",
+      "value": "PRESS",
+      "modifiers": [
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "PANRIGHT"
+      }
+    },
+    {
+      "operator": "view3d.view_pan",
+      "event": "NUMPAD_8",
+      "value": "PRESS",
+      "modifiers": [
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "PANUP"
+      }
+    },
+    {
+      "operator": "view3d.view_roll",
+      "event": "NUMPAD_4",
+      "value": "PRESS",
+      "modifiers": [
+        "shift"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "LEFT"
+      }
+    },
+    {
+      "operator": "view3d.view_roll",
+      "event": "NUMPAD_6",
+      "value": "PRESS",
+      "modifiers": [
+        "shift"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "RIGHT"
+      }
+    },
+    {
+      "operator": "view3d.view_orbit",
+      "event": "NUMPAD_9",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "angle": 3.1415927410125732,
+        "type": "ORBITRIGHT"
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NUMPAD_1",
+      "value": "PRESS",
+      "modifiers": [
+        "shift"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "FRONT",
+        "align_active": true
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NUMPAD_3",
+      "value": "PRESS",
+      "modifiers": [
+        "shift"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "RIGHT",
+        "align_active": true
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NUMPAD_7",
+      "value": "PRESS",
+      "modifiers": [
+        "shift"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "TOP",
+        "align_active": true
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NUMPAD_1",
+      "value": "PRESS",
+      "modifiers": [
+        "shift",
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "BACK",
+        "align_active": true
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NUMPAD_3",
+      "value": "PRESS",
+      "modifiers": [
+        "shift",
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "LEFT",
+        "align_active": true
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NUMPAD_7",
+      "value": "PRESS",
+      "modifiers": [
+        "shift",
+        "ctrl"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "BOTTOM",
+        "align_active": true
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "MIDDLEMOUSE",
+      "value": "CLICK_DRAG",
+      "modifiers": [
+        "alt"
+      ],
+      "direction": "NORTH",
+      "properties": {
+        "type": "TOP",
+        "relative": true
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "MIDDLEMOUSE",
+      "value": "CLICK_DRAG",
+      "modifiers": [
+        "alt"
+      ],
+      "direction": "SOUTH",
+      "properties": {
+        "type": "BOTTOM",
+        "relative": true
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "MIDDLEMOUSE",
+      "value": "CLICK_DRAG",
+      "modifiers": [
+        "alt"
+      ],
+      "direction": "EAST",
+      "properties": {
+        "type": "RIGHT",
+        "relative": true
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "MIDDLEMOUSE",
+      "value": "CLICK_DRAG",
+      "modifiers": [
+        "alt"
+      ],
+      "direction": "WEST",
+      "properties": {
+        "type": "LEFT",
+        "relative": true
+      }
+    },
+    {
+      "operator": "view3d.view_selected",
+      "event": "NDOF_BUTTON_FIT",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {}
+    },
+    {
+      "operator": "view3d.view_roll",
+      "event": "NDOF_BUTTON_ROLL_CW",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "angle": 1.5707963705062866
+      }
+    },
+    {
+      "operator": "view3d.view_roll",
+      "event": "NDOF_BUTTON_ROLL_CCW",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "angle": -1.5707963705062866
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NDOF_BUTTON_FRONT",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "FRONT"
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NDOF_BUTTON_BACK",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "BACK"
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NDOF_BUTTON_LEFT",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "LEFT"
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NDOF_BUTTON_RIGHT",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "RIGHT"
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NDOF_BUTTON_TOP",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "TOP"
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NDOF_BUTTON_BOTTOM",
+      "value": "PRESS",
+      "modifiers": [],
+      "direction": "ANY",
+      "properties": {
+        "type": "BOTTOM"
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NDOF_BUTTON_FRONT",
+      "value": "PRESS",
+      "modifiers": [
+        "shift"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "FRONT",
+        "align_active": true
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NDOF_BUTTON_RIGHT",
+      "value": "PRESS",
+      "modifiers": [
+        "shift"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "RIGHT",
+        "align_active": true
+      }
+    },
+    {
+      "operator": "view3d.view_axis",
+      "event": "NDOF_BUTTON_TOP",
+      "value": "PRESS",
+      "modifiers": [
+        "shift"
+      ],
+      "direction": "ANY",
+      "properties": {
+        "type": "TOP",
+        "align_active": true
+      }
+    }
+  ]
+}
