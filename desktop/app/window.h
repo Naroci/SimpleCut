@@ -10,6 +10,7 @@ class QPushButton;
 namespace sc {
 class Viewport;
 class ObjectProperties;
+class LoadingOverlay;
 class AppearancePalette;
 class Window : public QWidget {
     Q_OBJECT
@@ -24,6 +25,7 @@ protected:
 private:
     Viewport *viewport;
     ObjectProperties *properties;
+    LoadingOverlay *loading=nullptr;
     AppearancePalette *palette=nullptr;
     QPushButton *collectionButton=nullptr;
     QPushButton *appearanceButton=nullptr;

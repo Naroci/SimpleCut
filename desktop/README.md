@@ -4,6 +4,8 @@ Eigenständiger C++20-Prototyp mit Qt 6.10.2 Widgets, QRhi und Assimp. Das Start
 
 [Bebilderte Schritt-für-Schritt-Anleitung am Schulterpanzer](../README.md#schritt-für-schritt-die-schulterplatte-abtrennen)
 
+Bei längeren Importen erscheint nach 350 ms eine Ladeanzeige über dem Viewport. Sie nennt Datei und Arbeitsschritt und schließt sich mit dem ersten dargestellten Bild.
+
 ## Bedienung
 
 | Aktion | Belegung des enthaltenen Blender-Profils |

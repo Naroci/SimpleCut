@@ -476,6 +476,48 @@ private slots:
         history.reset(state);
         QCOMPARE(history.index(),0); QCOMPARE(history.last(),0);
     }
+    void loadingIndicator() {
+        sc::Window window;
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTemporaryDir dir;
+        QFile shortFile(dir.filePath("Kurz.obj"));
+        QVERIFY(shortFile.open(QIODevice::WriteOnly));
+        shortFile.write("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"); shortFile.close();
+        auto *overlay=window.findChild<QWidget*>("loadingOverlay");
+        auto *view=window.findChild<sc::Viewport*>();
+        auto *objects=window.findChild<QListWidget*>("objects");
+        window.openPath(shortFile.fileName());
+        QVERIFY(!overlay->isVisible());
+        QTRY_COMPARE(objects->count(),1);
+        QTest::qWait(380);
+        QVERIFY(!overlay->isVisible());
+        // Optional full-size assets are supplied locally, never copied into the repository.
+        int index=0;
+        for(const auto &path:qEnvironmentVariable("SIMPLECUT_TEST_LARGE_MODELS").split(QDir::listSeparator(),Qt::SkipEmptyParts)) {
+            const auto name=QFileInfo(path).fileName();
+            view->setQuad(index++%2!=0);
+            QElapsedTimer clock; clock.start();
+            int visibleTicks=0;
+            QTimer heartbeat;
+            connect(&heartbeat,&QTimer::timeout,&window,[&]{if(overlay->isVisible()) ++visibleTicks;});
+            heartbeat.start(100);
+            window.openPath(path);
+            QTRY_VERIFY_WITH_TIMEOUT(overlay->isVisible(),2000);
+            QCOMPARE(overlay->geometry(),view->rect());
+            QVERIFY(overlay->accessibleDescription().contains(name));
+            QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled() && !overlay->isVisible(),240000);
+            QCOMPARE(objects->item(0)->text(),QFileInfo(path).completeBaseName());
+            auto image=view->grabFramebuffer();
+            QVERIFY(!image.isNull());
+            int surface=0;
+            for(int y=0;y<image.height();y+=5) for(int x=0;x<image.width();x+=5)
+                if(image.pixelColor(x,y).red()>120) ++surface;
+            QVERIFY(surface>30);
+            QVERIFY(visibleTicks>=2);
+            qInfo().noquote()<<name<<clock.elapsed()<<"ms vom Öffnen bis zur gerenderten Ansicht,"<<visibleTicks<<"aktive UI-Takte";
+        }
+    }
     void transformedObjectExport() {
         auto base=std::make_shared<sc::Model>();
         sc::Part part;

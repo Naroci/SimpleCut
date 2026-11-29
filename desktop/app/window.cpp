@@ -1,6 +1,8 @@
 #include "window.h"
 #include "object_properties.h"
 #include "appearance_palette.h"
+#include "loading_overlay.h"
+#include <QPromise>
 #include "selection_panel.h"
 #include "export_dialog.h"
 #include <QToolButton>
@@ -191,6 +193,9 @@ Window::Window() {
     tools->addStretch(); work->addWidget(rail);
     auto *middle=new QVBoxLayout; middle->setSpacing(0); work->addLayout(middle,1);
     viewport=new Viewport; middle->addWidget(viewport,1);
+    loading=new LoadingOverlay(viewport);
+    connect(viewport,&QRhiWidget::frameSubmitted,loading,&LoadingOverlay::frameReady);
+    connect(viewport,&QRhiWidget::renderFailed,loading,&LoadingOverlay::frameReady);
     properties=new ObjectProperties(icon(Glyph::Cube)); middle->addWidget(properties);
     connect(viewport,&Viewport::translationPreview,properties,&ObjectProperties::setOffset);
     connect(viewport,&Viewport::transformPreview,this,[this](int id,PartTransform change){
@@ -359,7 +364,9 @@ void Window::placeCutPanel() {
     panel->move(4,std::clamp(y,0,std::max(0,viewport->height()-panel->height())));
 }
 bool Window::eventFilter(QObject *obj,QEvent *event) {
-    if(obj==viewport && event->type()==QEvent::Resize) placeCutPanel();
+    if(obj==viewport && event->type()==QEvent::Resize) {
+        placeCutPanel(); if(loading) loading->setGeometry(viewport->rect());
+    }
     if(objects && obj==objects->viewport()) {
         if(event->type()==QEvent::Leave) viewport->hoverObject(-1);
         if(event->type()==QEvent::MouseMove) {
@@ -473,19 +480,23 @@ void Window::chooseFile() {
 void Window::openPath(const QString &path) {
     if (busy) return;
     setBusy(true);
+    loading->begin(QFileInfo(path).fileName());
     auto *job=new QFutureWatcher<LoadResult>(this);
+    connect(job,&QFutureWatcher<LoadResult>::progressTextChanged,loading,&LoadingOverlay::setStage);
     connect(job,&QFutureWatcher<LoadResult>::finished,this,[this,job,path]{
         auto result=job->result(); job->deleteLater();
-        if (!result.model) { setBusy(false); QMessageBox::warning(this,"Öffnen",result.error); return; }
+        if (!result.model) { loading->finish(); setBusy(false); QMessageBox::warning(this,"Öffnen",result.error); return; }
         model=std::move(result.model); currentPath=path;
         filename->setText(QFileInfo(path).fileName()); filename->setToolTip(filename->text());
         palette->resetBase(std::ranges::any_of(model->parts,[](const Part &p){return !p.materialColor;}));
+        loading->awaitFrame();
         viewport->setModel(model,result.topology); refreshObjects(); executeCut->setEnabled(false);
         pendingHistory.clear();
         history.reset({GeometryPose(model),viewport->selectionBookmark(),palette->settings()});
         setBusy(false); viewport->setFocus();
     });
-    job->setFuture(QtConcurrent::run([path]{
+    job->setFuture(QtConcurrent::run([path](QPromise<LoadResult> &progress){
+        progress.setProgressRange(0,2);
         try {
             auto loaded=readModel(path);
             for(size_t i=0;i<loaded->parts.size();++i) {
@@ -493,9 +504,10 @@ void Window::openPath(const QString &path) {
                 if(name.isEmpty() || (loaded->parts.size()==1 && QFileInfo(path).suffix().compare("stl",Qt::CaseInsensitive)==0))
                     name=QFileInfo(path).completeBaseName()+(i?QString("_%1").arg(i+1):QString());
             }
-            return LoadResult{loaded,std::make_shared<MeshSelection>(*loaded),{}};
+            progress.setProgressValueAndText(1,"Teileauswahl vorbereiten …");
+            progress.addResult(LoadResult{loaded,std::make_shared<MeshSelection>(*loaded),{}});
         }
-        catch (const std::exception &e) { return LoadResult{{},{},QString::fromUtf8(e.what())}; }
+        catch (const std::exception &e) { progress.addResult(LoadResult{{},{},QString::fromUtf8(e.what())}); }
     }));
 }
 void Window::exportFile(bool collectionOnly) {
