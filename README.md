@@ -43,6 +43,18 @@ The **Objects** list now contains the body and the shoulder plate. Hover over a 
 
 **Ctrl + Z** undoes a step and **Ctrl + Y** redoes it. To refine the original face selection, undo the move and then the cut. History holds up to 4,096 steps per open document, subject to a memory budget for large mesh edits.
 
+## Select one side of a line
+
+Choose the target in **Objects**, activate **Select**, and set **Selection Method** to **Line Half**. Drag a line across the model in any pane. It defines a plane through the depth of that view. Move the pointer to either side to preview its faces in yellow.
+
+![A line drawn across the trench soldier with the upper half highlighted](docs/bilder/line-half.png)
+
+- Drag a **red X**, **green Y** or **blue Z** arrow in either direction to move the plane and its pivot along a world axis. Drag the white square to move in the plane of the current view. When an axis points straight into the view, drag its offset handle vertically.
+- Drag a colored ring to rotate the plane around its pivot. **Angle Snap** offers **Free**, **15°**, **45°** and **90°** steps measured from the start of that drag.
+- Click the desired side away from the handles to confirm. **Esc** discards the plane and restores the previous selection. In Quad View every pane edits the same plane. [Quad View example](docs/bilder/line-half-quad.png)
+
+The plane classifies whole triangles by their centers, including hidden faces and disconnected islands of the active object. On a coarse mesh, the boundary follows existing triangle edges. You can refine the result with **Shift** or **Ctrl + Shift**, export it with **Current Selection**, or open **Cut** to separate it.
+
 ## Other desktop tools
 
 - **Navigation and Quad View.** Drag with the middle mouse button to orbit the free camera. Hold **Shift** and middle-drag to pan. The wheel zooms outside part selection. Click **Quad View** or press **Ctrl + Alt + Q** for four views. Object edits appear in every pane. [Navigation bindings and profile](desktop/README.md#controls)

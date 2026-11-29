@@ -48,6 +48,10 @@ Open the sliders under **Select** for **Selection Settings**. **Join Islands** e
 
 Detection uses 3D triangles and checks depth boundaries in both directions along all three axes. A missed face can be included when all three edge neighbors are selected and the depth checks support it. On a fused mesh, anatomical boundaries are estimates. The concave-edge weighting draws on [Golovinskiy and Funkhouser](https://www.cs.princeton.edu/~funk/sigasia08.pdf).
 
+### Line Half
+
+Under **Select → Selection Method**, choose **Line Half**. Drag a line in any viewport and move the pointer to preview either half. The plane spans the depth of the drawing view. The three world-axis arrows translate its pivot, the white square moves it in the view plane, and the rings rotate it. Use **Angle Snap** for free rotation or 15°, 45° or 90° increments. The tool assigns each triangle of the active object to exactly one side using its center. A click confirms the highlighted faces as a regular selection, and Esc discards the preview. [Illustrated walkthrough](../README.md#select-one-side-of-a-line)
+
 ### Cut, transform and inspect
 
 Choose **Cut → Separate Selection** to make the selected faces and the remainder separate objects. The three shoulder-plate tiles apply to both sides. **Open** leaves exposed boundaries. **Follow Shape** caps a spatial rim. **Flat Fill** creates a planar cap and bridges an uneven rim to it. Hover over a tile for details.
