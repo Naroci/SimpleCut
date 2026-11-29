@@ -973,6 +973,7 @@ private slots:
         QApplication::sendEvent(view,&growQuad);
         QTest::mouseClick(view,Qt::LeftButton,{},quadPlate);
         auto beforeCorrection=view->grabFramebuffer();
+        const auto beforeFaces=view->confirmedFaces();
         QTest::mouseMove(view,quadCloak);
         QTest::qWait(50);
         QTest::keyPress(view,Qt::Key_Shift,ctrl);
@@ -980,7 +981,8 @@ private slots:
         QTest::mouseClick(view,Qt::LeftButton,removeModifiers,quadCloak);
         QTest::keyRelease(view,Qt::Key_Shift,ctrl);
         auto afterCorrection=view->grabFramebuffer();
-        const auto remainingFaces=view->confirmedFaces().size();
+        const auto remaining=view->confirmedFaces();
+        const auto remainingFaces=remaining.size();
         const auto subtracted=view->selectionBookmark();
         QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
         QVERIFY(view->confirmedFaces().size()>remainingFaces);
@@ -1001,7 +1003,13 @@ private slots:
         QTest::mouseClick(view,Qt::LeftButton,Qt::ShiftModifier,quadCloak);
         QTest::keyRelease(view,Qt::Key_Shift);
         QVERIFY(view->confirmedFaces().size()>remainingFaces);
-        QTRY_VERIFY(yellow(view->grabFramebuffer())>yellow(afterCorrection));
+        // A restored face can cover less than one sampled pixel. Animated
+        // contour dashes also alter the yellow pixel count without editing.
+        // Verify that this click actually restored faces from the removed patch.
+        const QSet<int> originalFaces(beforeFaces.begin(),beforeFaces.end());
+        const QSet<int> remainingSet(remaining.begin(),remaining.end());
+        const auto removedFaces=originalFaces-remainingSet;
+        QVERIFY(std::ranges::any_of(view->confirmedFaces(),[&](int face){return removedFaces.contains(face);}));
         // Each camera resolves a hit in its own local coordinate system.
         QTest::mouseClick(view,Qt::LeftButton,{},QPoint(4,4));
         auto clearQuad=view->grabFramebuffer();
