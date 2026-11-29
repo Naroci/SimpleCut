@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/models">
+        <file>Grabensoldat.stl</file>
+    </qresource>
+</RCC>

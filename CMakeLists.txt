@@ -100,9 +100,12 @@ qt_add_resources(simplecut_ui option_previews PREFIX "/previews" BASE desktop/as
     desktop/assets/previews/seam.png
 )
 qt_add_resources(simplecut_ui cut_previews PREFIX "/cut" BASE desktop/assets FILES desktop/assets/schulterpanzer-fuelloptionen.png)
-qt_add_resources(simplecut_ui models PREFIX "/models" BASE desktop/assets FILES desktop/assets/Grabensoldat.stl)
+add_library(simplecut_example OBJECT EXCLUDE_FROM_ALL desktop/assets/example_model.qrc)
+set_target_properties(simplecut_example PROPERTIES AUTORCC ON)
+target_link_libraries(simplecut_example PRIVATE Qt6::Core)
 qt_add_executable(SimpleCut WIN32 MACOSX_BUNDLE desktop/app/main.cpp)
-target_link_libraries(SimpleCut PRIVATE simplecut_ui)
+target_link_libraries(SimpleCut PRIVATE simplecut_ui "$<$<CONFIG:Debug>:simplecut_example>")
+target_compile_definitions(SimpleCut PRIVATE "$<$<CONFIG:Debug>:SIMPLECUT_START_WITH_EXAMPLE>")
 set_target_properties(SimpleCut PROPERTIES MACOSX_BUNDLE_GUI_IDENTIFIER org.simplecut.viewer
     MACOSX_BUNDLE_BUNDLE_NAME SimpleCut MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
 install(TARGETS SimpleCut BUNDLE DESTINATION . RUNTIME DESTINATION bin)
@@ -133,7 +136,7 @@ if(BUILD_TESTING)
     endif()
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(viewport_test desktop/tests/viewport_test.cpp)
-    target_link_libraries(viewport_test PRIVATE simplecut_ui Qt6::Test)
+    target_link_libraries(viewport_test PRIVATE simplecut_ui simplecut_example Qt6::Test)
     add_test(NAME viewport_test COMMAND viewport_test)
 endif()
 

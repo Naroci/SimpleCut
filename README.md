@@ -1,10 +1,12 @@
 # SimpleCut
 
-**SimpleCut Desktop** lets you select faces on a 3D model, separate them along mesh edges, then move or export the resulting objects. It opens and exports **STL, OBJ, PLY, glTF, GLB, 3MF, FBX and BLEND**. The bundled trench soldier, `Grabensoldat.stl`, opens on startup. Choose **Open** or drag a file into the window to load your own model.
+**SimpleCut Desktop** lets you select faces on a 3D model, separate them along mesh edges, then move or export the resulting objects. It opens and exports **STL, OBJ, PLY, glTF, GLB, 3MF, FBX and BLEND**. Release builds start with an empty viewport. Choose **Open**, drop a model into the window or pass its path on the command line.
 
 [Build and run the desktop app](desktop/README.md#native-builds) · [Cross-compile from Linux](desktop/README.md#cross-compiling-from-linux)
 
 ## Walkthrough: separate the shoulder plate
+
+Open the [trench soldier example](desktop/assets/Grabensoldat.stl) to follow this walkthrough.
 
 ### 1. Select the plate
 

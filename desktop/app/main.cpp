@@ -10,7 +10,11 @@ int main(int argc,char **argv) {
     sc::Window window;
     window.show();
     const auto args=app.arguments();
-    const auto path=args.size()>1 ? args[1] : QStringLiteral(":/models/Grabensoldat.stl");
-    QTimer::singleShot(0,&window,[&window,path]{window.openPath(path);});
+    QString path=args.value(1);
+#ifdef SIMPLECUT_START_WITH_EXAMPLE
+    if(args.size()==1) path=QStringLiteral(":/models/Grabensoldat.stl");
+#endif
+    if(!path.isEmpty())
+        QTimer::singleShot(0,&window,[&window,path]{window.openPath(path);});
     return app.exec();
 }
