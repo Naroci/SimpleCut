@@ -18,7 +18,7 @@ void appendPart(Model &doc,Part part,const std::vector<uint32_t> &triangles) {
         for(int a=0;a<3;++a) {
             doc.minimum[a]=std::min(doc.minimum[a],p[a]); doc.maximum[a]=std::max(doc.maximum[a],p[a]);
         }
-        doc.vertices.push_back({p,part.normals.empty()?QVector3D(0,0,1):part.normals[i],color});
+        doc.vertices.push_back({p,part.normals.empty()?QVector3D(0,0,1):part.normals[i],part.colors.empty()?color:part.colors[i]});
     }
     for(auto v:triangles) doc.triangles.push_back(base+v);
     size_t offset=0;

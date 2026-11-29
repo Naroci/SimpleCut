@@ -61,6 +61,7 @@ struct SurfaceSide {
             if(mapped<0) {
                 mapped=int(part.positions.size());
                 part.positions.push_back(source.positions[id]);
+                if(!source.colors.empty()) part.colors.push_back(source.colors[id]);
                 if(!source.normals.empty()) part.normals.push_back(source.normals[id]);
             }
             triangles.push_back(Id(mapped));
@@ -97,6 +98,7 @@ struct SurfaceSide {
             }
             part.faceSizes.push_back(3);
         }
+        if(!part.colors.empty()) part.colors.resize(part.positions.size(),part.colors.front());
         if(fill!=CutFill::Flat) for(size_t i=firstCap;i<part.normals.size();++i) part.normals[i].normalize();
     }
 };

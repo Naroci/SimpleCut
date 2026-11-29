@@ -1,6 +1,6 @@
 # SimpleCut
 
-Mit **SimpleCut Desktop** kannst du Teile eines 3D-Modells auswählen, entlang ihrer Mesh-Kanten abtrennen und als eigene Objekte bewegen oder exportieren. Der Viewer öffnet STL und OBJ. Das mitgelieferte Beispiel **Grabensoldat** erscheint beim Start. Eigene Dateien öffnest du über **Öffnen** oder indem du sie ins Fenster ziehst.
+Mit **SimpleCut Desktop** kannst du Teile eines 3D-Modells auswählen, entlang ihrer Mesh-Kanten abtrennen und als eigene Objekte bewegen oder exportieren. Der Viewer öffnet und exportiert **STL, OBJ, PLY, glTF, GLB, 3MF, FBX und BLEND**. Das mitgelieferte Beispiel **Grabensoldat** erscheint beim Start. Eigene Dateien öffnest du über **Öffnen** oder indem du sie ins Fenster ziehst.
 
 [Desktop bauen und starten](desktop/README.md#native-builds) · [Cross-Builds von Linux](desktop/README.md#cross-builds-von-linux) · [Blender-Add-on](#simplecut-für-blender)
 
@@ -48,7 +48,7 @@ In der Objektliste rechts stehen jetzt Körper und Schulterplatte. Beim Überfah
 - **Navigation und Quad View.** Mit der mittleren Maustaste drehst du die freie Kamera, mit **Umschalt + mittlerer Maustaste** verschiebst du den Ausschnitt. Das Mausrad zoomt außerhalb der Teileauswahl. **Quad View** oder **Strg + Alt + Q** schaltet die vier Ansichten ein. Bewegungen am Objekt sind in allen Feldern sichtbar. Die Navigation verwendet das mitgelieferte Blender-Profil. [Belegungen und Profil aktualisieren](desktop/README.md#bedienung)
 - **Erkennung anpassen.** Unter **Auswahl** öffnet das Reglersymbol die Feineinstellungen. Beginne mit **Automatisch**. Für eine breite Schulterplatte kannst du **Platten und Kanten** versuchen, für einen Hals **Engstellen**, für getrennt modellierte Stücke **Mesh-Insel** und für eingezogene Falten **Konkave Nähte**. **Inseln verbinden** und **Inselabstand** helfen, wenn etwa Helm und Kopf aus mehreren Inseln bestehen. Beim Beispiel erweitert eine Raste über der Helmschale den Vorschlag bis zum Hals.
 - **Drehen und Skalieren.** Ziehe einen farbigen Ring, um das aktive Objekt um seine Mitte zu drehen. Die Würfelgriffe skalieren entlang einer Weltachse. Der weiße Mittelgriff skaliert alle Achsen gleichmäßig. Alle drei Transformationswerkzeuge verwenden dieselben X-/Y-/Z-Farben und funktionieren auch in den orthografischen Ansichten. [Bewegen](docs/bilder/bewegen-quad.png) · [Drehen](docs/bilder/drehen-quad.png) · [Skalieren](docs/bilder/skalieren-quad.png)
-- **Objekte und Eigenschaften.** Durch die rechte Objektliste scrollst du mit dem Mausrad. Klappe **Eigenschaften** am unteren Viewportrand auf, um Name, Position, Maße, Rotation, Punkt- und Dreieckszahl, Material und Quelldatei zu sehen. Für einheitenlose STL- und OBJ-Dateien gilt hier eine Modelleinheit als ein Millimeter. [Eigenschaften am Beispielmodell](docs/bilder/eigenschaften.png)
+- **Objekte und Eigenschaften.** Durch die rechte Objektliste scrollst du mit dem Mausrad. Klappe **Eigenschaften** am unteren Viewportrand auf, um Name, Position, Maße, Rotation, Punkt- und Dreieckszahl, Material und Quelldatei zu sehen. Für einheitenlose STL-, OBJ- und PLY-Dateien gilt hier eine Modelleinheit als ein Millimeter. [Eigenschaften am Beispielmodell](docs/bilder/eigenschaften.png)
 - **Shader, Licht und Farbe.** Der Kugel-Button neben **Einzel** öffnet die Darstellungspalette. Die Vorschaukugeln zeigen sechs Oberflächen einschließlich **Hologram** und fünf Lichtaufbauten. Beide Gruppen lassen sich einzeln ausschalten. **Wireframe** zeigt die Polygonkanten. **Grundfarbe** färbt Flächen ohne eigenes Material. [Darstellungspalette](docs/bilder/palette.png)
 
 ## Das Ergebnis exportieren
@@ -63,7 +63,7 @@ Die Collection übernimmt die bearbeiteten Positionen und verwendet das Muster `
 
 ![Collection-Dialog mit Format, Zielordner und Dateivorschau für Schild und Helm](docs/bilder/collection-direktexport.png)
 
-Verfügbar sind **STL, OBJ, PLY, glTF, GLB, 3MF, FBX und BLEND**. STL speichert Dreiecksgeometrie. Bei OBJ gehören die erzeugte OBJ- und gegebenenfalls MTL-Datei zusammen. Der BLEND-Export benötigt eine lokale Blender-Installation ab 4.2. [Eigenschaften der Exportformate](desktop/README.md#dateien-und-darstellung)
+Verfügbar sind **STL, OBJ, PLY, glTF, GLB, 3MF, FBX und BLEND**. STL speichert Dreiecksgeometrie. Bei OBJ gehören die erzeugte OBJ- und gegebenenfalls MTL-Datei zusammen. BLEND-Import und -Export benötigen eine lokale Blender-Installation ab 4.2. [Eigenschaften der Exportformate](desktop/README.md#dateien-und-darstellung)
 
 ## SimpleCut für Blender
 

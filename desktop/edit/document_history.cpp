@@ -10,7 +10,7 @@ GeometryPose::GeometryPose(std::shared_ptr<const Model> model) : base(std::move(
     if(!base) return;
     bytes=bytesOf(base->vertices)+bytesOf(base->triangles)+bytesOf(base->edges)+bytesOf(base->parts);
     for(const auto &part:base->parts)
-        bytes+=bytesOf(part.positions)+bytesOf(part.normals)+bytesOf(part.corners)+bytesOf(part.faceSizes)
+        bytes+=bytesOf(part.positions)+bytesOf(part.colors)+bytesOf(part.normals)+bytesOf(part.corners)+bytesOf(part.faceSizes)
             +size_t(part.name.size())*sizeof(QChar);
 }
 std::shared_ptr<const Model> GeometryPose::materialize() const {

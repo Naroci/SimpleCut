@@ -474,7 +474,7 @@ void Window::editModel(std::function<GeometryEdit()> operation,int historyIndex)
 void Window::setBusy(bool value) { busy=value; viewport->setEnabled(!value); objects->setEnabled(!value); setCursor(value?Qt::WaitCursor:Qt::ArrowCursor); }
 void Window::chooseFile() {
     if (busy) return;
-    auto path=QFileDialog::getOpenFileName(this,"Modell öffnen",{}, "3D-Modelle (*.stl *.STL *.obj *.OBJ);;Alle Dateien (*)");
+    auto path=QFileDialog::getOpenFileName(this,"Modell öffnen",{}, modelOpenFilter());
     if (!path.isEmpty()) openPath(path);
 }
 void Window::openPath(const QString &path) {

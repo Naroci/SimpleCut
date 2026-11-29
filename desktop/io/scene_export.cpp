@@ -34,6 +34,13 @@ std::unique_ptr<aiMesh> makeMesh(const Part &part, unsigned material, float unit
     mesh->mVertices = new aiVector3D[mesh->mNumVertices];
     for (unsigned i = 0; i < mesh->mNumVertices; ++i)
         mesh->mVertices[i] = yUp(part.positions[i]) * unitScale;
+    if (!part.colors.empty()) {
+        mesh->mColors[0]=new aiColor4D[mesh->mNumVertices];
+        for(unsigned i=0;i<mesh->mNumVertices;++i) {
+            const auto &c=part.colors[i];
+            mesh->mColors[0][i]={linearChannel(c.x()),linearChannel(c.y()),linearChannel(c.z()),1};
+        }
+    }
     if (!part.normals.empty()) {
         mesh->mNormals = new aiVector3D[mesh->mNumVertices];
         for (unsigned i = 0; i < mesh->mNumVertices; ++i)
@@ -65,7 +72,7 @@ std::unique_ptr<aiScene> makeScene(const Model &model, std::optional<QColor> bas
     for (unsigned i = 0; i < count; ++i) {
         const auto &part = model.parts[i];
         auto *material = scene->mMaterials[i] = new aiMaterial();
-        const QColor c = part.materialColor.value_or(base.value_or(QColor("#bab8b3")));
+        const QColor c = part.colors.empty() ? part.materialColor.value_or(base.value_or(QColor("#bab8b3"))) : QColor(Qt::white);
         const aiString materialName("Material_" + std::to_string(i + 1));
         material->AddProperty(&materialName, AI_MATKEY_NAME);
         aiColor4D diffuse(linearChannel(c.redF()), linearChannel(c.greenF()), linearChannel(c.blueF()), 1);

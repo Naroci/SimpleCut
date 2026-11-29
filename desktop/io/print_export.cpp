@@ -12,7 +12,7 @@ namespace sc {
 void writePly(const Model &model, QIODevice &out, std::optional<QColor> base) {
     size_t vertices = 0, faces = 0;
     bool wide = false;
-    const bool colored = base.has_value() || std::ranges::any_of(model.parts, [](const Part &p){ return p.materialColor.has_value(); });
+    const bool colored = base.has_value() || std::ranges::any_of(model.parts, [](const Part &p){ return p.materialColor.has_value() || !p.colors.empty(); });
     for (const auto &part : model.parts) {
         vertices += part.positions.size();
         faces += part.faceSizes.size();
@@ -38,6 +38,7 @@ void writePly(const Model &model, QIODevice &out, std::optional<QColor> base) {
                 const auto &n = part.normals[i];
                 stream << n.x() << n.y() << n.z();
             }
+            if(!part.colors.empty()) {const auto rgb=part.colors[i]; c=QColor::fromRgbF(rgb.x(),rgb.y(),rgb.z());}
             if (colored) stream << quint8(c.red()) << quint8(c.green()) << quint8(c.blue());
         }
     }

@@ -54,6 +54,7 @@ Model selectedGeometry(const Model &source,std::span<const int> faces) {
                     if(mapped<0) {
                         mapped=int(subset.positions.size());
                         subset.positions.push_back(source.vertices[index].position);
+                        if(!part.colors.empty()) subset.colors.push_back(part.colors[index-vertexBase]);
                         subset.normals.push_back(source.vertices[index].normal);
                     }
                     subset.corners.push_back(uint32_t(mapped));

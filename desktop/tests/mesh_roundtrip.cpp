@@ -6,12 +6,30 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <iostream>
+#include <algorithm>
 #include <stdexcept>
 using namespace sc;
 static void check(bool ok,const char *message) { if (!ok) throw std::runtime_error(message); }
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     try {
+        if(app.arguments().value(1)=="--scene-fixtures") {
+            QDir dir(app.arguments().at(2));
+            auto gltf=readModel(dir.filePath("Instanzen.gltf"));
+            check(gltf->parts.size()==2 && gltf->triangles.size()==6,"glTF mesh instances");
+            check((gltf->maximum-QVector3D(2000,0,1000)).length()<.001f,"glTF node transform and metre conversion");
+            for(size_t i=0;i<gltf->triangles.size();i+=3) {
+                const auto &a=gltf->vertices[gltf->triangles[i]];
+                const auto &b=gltf->vertices[gltf->triangles[i+1]];
+                const auto &c=gltf->vertices[gltf->triangles[i+2]];
+                check(QVector3D::dotProduct(QVector3D::normal(a.position,b.position,c.position),a.normal)>.99f,
+                      "reflected glTF winding and normals");
+            }
+            auto package=readModel(dir.filePath("Baugruppe.3mf"));
+            check(package->parts.size()==2 && package->triangles.size()==6,"3MF component instances");
+            check((package->maximum-QVector3D(76.2f,25.4f,0)).length()<.001f,"3MF inch unit and component placement");
+            return 0;
+        }
         QTemporaryDir dir;
         auto path=dir.filePath("Test mit Umlaut ä.obj");
         QFile f(path); check(f.open(QIODevice::WriteOnly),"fixture");
@@ -58,10 +76,55 @@ int main(int argc, char **argv) {
               "portable unique filenames");
         if (argc > 1) {
             const QDir target(app.arguments().at(1));
+            QStringList testedFormats;
             for (const auto &filter : exportFilters()) {
                 const auto suffix = exportSuffix(filter);
                 if (suffix == "blend" && !app.arguments().contains("--blend")) continue;
-                writeModel(*model, target.filePath("Modell." + suffix), QColor("#4080c0"));
+                const auto filename=target.filePath("Modell."+suffix);
+                writeModel(*model,filename,QColor("#4080c0"));
+                auto reopened=readModel(filename);
+                const auto error=(reopened->minimum-model->minimum).length()+(reopened->maximum-model->maximum).length();
+                if(reopened->triangles.size()!=model->triangles.size() || error>1e-3f)
+                    throw std::runtime_error(("Geometrie beim Wiederöffnen von "+suffix+" verändert: "+QString::number(error)).toStdString());
+                for(const auto &source:model->vertices) {
+                    if(!std::ranges::any_of(reopened->vertices,[&](const Vertex &v){return (v.position-source.position).length()<1e-3f;}))
+                        throw std::runtime_error(("Punktposition beim Wiederöffnen von "+suffix+" verändert.").toStdString());
+                }
+                if(suffix!="stl") {
+                    auto painted=[&](QColor expected) {return std::ranges::any_of(reopened->vertices,[&](auto &vertex){
+                        auto color=vertex.material;
+                        return color.w()>0 && (color.toVector3D()-QVector3D(expected.redF(),expected.greenF(),expected.blueF())).length()<.025f;
+                    });};
+                    if(!painted(QColor("#4080c0")) || !painted(Qt::red))
+                        throw std::runtime_error(("Materialfarben beim Wiederöffnen von "+suffix+" verändert.").toStdString());
+                }
+                if(suffix!="stl" && suffix!="ply") {
+                    QStringList names;
+                    for(const auto &part:reopened->parts) names<<part.name;
+                    if(!names.contains("Quad") || !names.contains("Tip"))
+                        throw std::runtime_error(("Objektnamen in "+suffix+": "+names.join(", ")).toStdString());
+                }
+                testedFormats<<suffix;
+                std::cout<<suffix.toStdString()<<" Import und Export OK"<<std::endl;
+            }
+            if(app.arguments().contains("--matrix")) {
+                int passed=0;
+                for(const auto &source:testedFormats) {
+                    auto imported=readModel(target.filePath("Modell."+source));
+                    for(const auto &dest:testedFormats) {
+                        const auto output=dir.filePath("Konvertiert-"+source+"."+dest);
+                        writeModel(*imported,output);
+                        auto converted=readModel(output);
+                        bool valid=converted->triangles.size()==imported->triangles.size();
+                        for(const auto &v:imported->vertices)
+                            valid &= std::ranges::any_of(converted->vertices,[&](const auto &point){
+                                return (point.position-v.position).length()<.001f;
+                            });
+                        if(!valid) throw std::runtime_error(("Geometrie verändert bei "+source+" -> "+dest).toStdString());
+                        ++passed;
+                    }
+                }
+                std::cout<<passed<<" Formatkombinationen mit erneutem Import geprüft"<<std::endl;
             }
         }
         auto blend = dir.filePath("vorhanden.blend");

@@ -72,12 +72,42 @@ def check_gltf(path):
     assert [scene["accessors"][m["primitives"][0]["indices"]]["count"] for m in meshes] == [6, 3]
 
 
+def write_scene_fixtures(directory):
+    points = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+    (directory / "positions.bin").write_bytes(points)
+    scene = {
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0, 1]}],
+        "nodes": [{"name": "Links", "mesh": 0}, {"name": "Rechts", "mesh": 0,
+                  "translation": [2, 0, 0], "scale": [-1, 1, 1]}],
+        "buffers": [{"uri": "positions.bin", "byteLength": len(points)}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(points)}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                       "min": [0, 0, 0], "max": [1, 1, 0]}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "mode": 4}]}],
+    }
+    (directory / "Instanzen.gltf").write_text(json.dumps(scene))
+    with zipfile.ZipFile(directory / "Modell.3mf") as source, zipfile.ZipFile(directory / "Baugruppe.3mf", "w") as fixture:
+        for name in source.namelist():
+            if not name.endswith(".model"):
+                fixture.writestr(name, source.read(name))
+                continue
+            fixture.writestr(name, """<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" unit="inch">
+              <resources><object id="1" name="Platte" type="model"><mesh><vertices>
+              <vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/>
+              </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>
+              <object id="2" type="model"><components><component objectid="1"/>
+              <component objectid="1" transform="1 0 0 0 1 0 0 0 1 2 0 0"/></components></object></resources>
+              <build><item objectid="2"/></build></model>""")
+
+
 if __name__ == "__main__":
     fixture, *blender = sys.argv[1:]
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp)
         env = dict(os.environ, SIMPLECUT_BLENDER=blender[0]) if blender else None
-        subprocess.run([fixture, temp] + (["--blend"] if blender else []), env=env, check=True)
+        subprocess.run([fixture, temp, "--matrix"] + (["--blend"] if blender else []), env=env, check=True)
+        write_scene_fixtures(directory)
+        subprocess.run([fixture, "--scene-fixtures", temp], env=env, check=True)
         check_ply(directory / "Modell.ply")
         check_3mf(directory / "Modell.3mf")
         check_gltf(directory / "Modell.gltf")

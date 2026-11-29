@@ -27,6 +27,8 @@
 #include <QTimer>
 #include <QLineEdit>
 #include "io/mesh_io.h"
+#include "io/model_export.h"
+#include <QStandardPaths>
 #include <QPushButton>
 #include <QtTest>
 
@@ -746,6 +748,48 @@ private slots:
             QTest::mouseClick(window.findChild<QPushButton*>("single"),Qt::LeftButton);
             QVERIFY(window.grab().save(QDir(dir).filePath("eigenschaften.png")));
         }
+    }
+    void importExportThroughWindow_data() {
+        QTest::addColumn<QString>("format");
+        for(const auto &filter:sc::exportFilters()) {
+            const auto ext=sc::exportSuffix(filter);
+            QTest::newRow(qPrintable(ext))<<ext;
+        }
+    }
+    void importExportThroughWindow() {
+        QFETCH(QString,format);
+        if(format=="blend" && QStandardPaths::findExecutable("blender").isEmpty() && qEnvironmentVariableIsEmpty("SIMPLECUT_BLENDER"))
+            QSKIP("Blender für diese Plattform ist nicht installiert.");
+        QVERIFY(sc::modelOpenFilter().contains("*."+format));
+        QTemporaryDir tmp;
+        QFile input(tmp.filePath("Start.obj"));
+        QVERIFY(input.open(QIODevice::WriteOnly));
+        input.write("o Schild\nv 2 3 4\nv 7 3 4\nv 2 5 4\nf 1 2 3\n"); input.close();
+        sc::Window window; window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *objects=window.findChild<QListWidget*>("objects");
+        auto *view=window.findChild<sc::Viewport*>();
+        window.openPath(input.fileName());
+        QTRY_COMPARE_WITH_TIMEOUT(objects->count(),1,10000);
+        const auto filename="Bearbeitet."+format;
+        QTimer::singleShot(0,&window,[&]{
+            auto *dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            auto *combo=dialog->findChild<QComboBox*>("exportFormat");
+            combo->setCurrentIndex(combo->findData(format));
+            dialog->findChild<QLineEdit*>("exportName")->setText(filename);
+            dialog->findChild<QLineEdit*>("exportFolder")->setText(tmp.path());
+            QTest::mouseClick(dialog->findChild<QPushButton*>("confirmExport"),Qt::LeftButton);
+        });
+        QTest::mouseClick(window.findChild<QPushButton*>("exportButton"),Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled() && QFileInfo::exists(tmp.filePath(filename)),30000);
+        window.openPath(tmp.filePath(filename));
+        QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled() && std::ranges::any_of(window.findChildren<QLabel*>(),
+            [&](auto *label){return label->text()==filename;}),30000);
+        QCOMPARE(objects->count(),1);
+        auto check=sc::readModel(tmp.filePath(filename));
+        QCOMPARE(check->triangles.size(),3U);
+        QVERIFY((check->maximum-QVector3D(7,5,4)).length()<.001f);
     }
     void exportSelectionAndCollection() {
         QTemporaryDir temp;

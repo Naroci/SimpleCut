@@ -18,6 +18,7 @@ struct Part {
     std::vector<uint32_t> faceSizes;
     size_t triangleIndexCount = 0;  // This part’s contiguous range in Model::triangles.
     QQuaternion orientation;
+    std::vector<QVector4D> colors; // Optional display RGB per mesh vertex.
 };
 
 // Cumulative affine transform from the immutable mesh revision. Rotation is

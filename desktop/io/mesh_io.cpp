@@ -1,4 +1,5 @@
 #include "mesh_io.h"
+#include "scene_import.h"
 #include "model_export.h"
 #include <assimp/Importer.hpp>
 #include <assimp/material.h>
@@ -79,6 +80,8 @@ std::optional<QColor> diffuseColor(const aiScene &scene,const aiMesh &mesh,const
     return QColor::fromRgbF(std::clamp(c.r,0.f,1.f),std::clamp(c.g,0.f,1.f),std::clamp(c.b,0.f,1.f));
 }
 
+} // namespace
+
 Part copyPolygons(const aiMesh &mesh,std::optional<QColor> material) {
     Part part;
     part.materialColor=material;
@@ -100,6 +103,7 @@ Part copyPolygons(const aiMesh &mesh,std::optional<QColor> material) {
     return part;
 }
 
+namespace {
 QString materialName(const QColor &c) { return "color_"+c.name(QColor::HexRgb).mid(1); }
 
 QString writeMaterials(const Model &model,const QString &path,std::optional<QColor> base) {
@@ -183,7 +187,10 @@ void writeStl(const Model &model, QIODevice &device) {
 
 std::shared_ptr<Model> readModel(const QString &path) {
     const auto suffix = QFileInfo(path).suffix().toLower().toLatin1();
-    if (suffix != "obj" && suffix != "stl") fail("Bitte eine OBJ- oder STL-Datei öffnen.");
+    if(suffix=="blend") return readBlend(path);
+    if(suffix=="ply" || suffix=="gltf" || suffix=="glb" || suffix=="3mf" || suffix=="fbx")
+        return readSceneModel(path,QString::fromLatin1(suffix));
+    if(suffix!="obj" && suffix!="stl") fail("Unbekanntes 3D-Dateiformat: "+QString::fromLatin1(suffix));
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) fail(file.errorString());
     Assimp::Importer reader;
@@ -256,6 +263,15 @@ constexpr ExportFormat formats[]{
     {"gltf","glTF 2.0 (*.gltf)"}, {"glb","glTF Binary (*.glb)"}, {"3mf","3D Manufacturing Format (*.3mf)"},
     {"fbx","FBX (*.fbx)"}, {"blend","Blender (*.blend)"}
 };
+}
+
+QString modelOpenFilter() {
+    QStringList patterns;
+    for(const auto &format:formats) {
+        const auto suffix=QString::fromLatin1(format.extension);
+        patterns<<"*."+suffix<<"*."+suffix.toUpper();
+    }
+    return "3D-Modelle ("+patterns.join(' ')+");;Alle Dateien (*)";
 }
 
 QStringList exportFilters() {
