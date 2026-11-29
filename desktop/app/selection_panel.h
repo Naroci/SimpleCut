@@ -1,20 +1,20 @@
 #pragma once
 #include "selection/mesh_selection.h"
-#include <QFrame>
+#include "preview_tile.h"
 class QCheckBox;
-class QComboBox;
 class QSlider;
 
 namespace sc {
-class SelectionPanel final : public QFrame {
+class SelectionPanel final : public PreviewPanel {
     Q_OBJECT
 public:
     explicit SelectionPanel(QWidget *parent);
     SelectionOptions options() const;
 signals:
     void changed();
+    void closeRequested();
 private:
-    QComboBox *mode;
+    PreviewChoices *mode;
     QCheckBox *join;
     QSlider *gap,*edges;
 };

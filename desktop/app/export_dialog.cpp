@@ -1,7 +1,7 @@
 #include "export_dialog.h"
 #include "io/model_export.h"
 #include "io/export_scope.h"
-#include <QRadioButton>
+#include "preview_tile.h"
 #include <QGroupBox>
 #include <QListWidget>
 #include <QComboBox>
@@ -36,19 +36,16 @@ ExportDialog::ExportDialog(const QString &source,const Model &model,bool hasSele
     };
     divider();
     auto *scopes=new QGroupBox("Scope");
-    auto *choices=new QVBoxLayout(scopes);
-    for(auto [scope,label]:{std::pair{ExportScope::Model,"Entire Model"},
-                            std::pair{ExportScope::Selection,"Current Selection"},
-                            std::pair{ExportScope::Collection,"Single Collection"}}) {
-        auto *option=new QRadioButton(label);
-        option->setChecked(scope==ExportScope::Model);
-        option->setEnabled(scope!=ExportScope::Selection || hasSelection);
-        choices->addWidget(option);
-        connect(option,&QRadioButton::toggled,this,[this,scope](bool on){if(on) setScope(scope);});
-    }
-    auto *hint=new QLabel("One file per object");
-    hint->setObjectName("collectionHint");
-    choices->addWidget(hint);
+    auto *scopeLayout=new QVBoxLayout(scopes);
+    auto *choices=new PreviewChoices("Scope"); scopeLayout->addWidget(choices);
+    auto *entire=choices->add(int(ExportScope::Model),"Entire Model",optionImage("entire-model"),
+                              "Write all objects together in one model file.",{121,105});
+    auto *selection=choices->add(int(ExportScope::Selection),"Current Selection",optionImage("current-selection"),
+                                 hasSelection ? "Write only the confirmed faces or selected object." : "Select an object or confirm a face selection to export it.",{121,105});
+    auto *collection=choices->add(int(ExportScope::Collection),"Collection",optionImage("collection"),
+                                  "Write a separate model file for each object, named SourceName.ObjectName.extension.",{121,105});
+    entire->setChecked(true); selection->setEnabled(hasSelection);
+    connect(choices->group,&QButtonGroup::idClicked,this,[this](int id){setScope(ExportScope(id));});
     body->addWidget(scopes); scopes->setVisible(!collectionOnly);
     fields=new QFormLayout; fields->setLabelAlignment(Qt::AlignLeft|Qt::AlignVCenter);
     fields->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -88,18 +85,18 @@ ExportDialog::ExportDialog(const QString &source,const Model &model,bool hasSele
     buttons->addWidget(cancel); buttons->addWidget(save); body->addLayout(buttons);
     connect(cancel,&QPushButton::clicked,this,&QDialog::reject);
     connect(save,&QPushButton::clicked,this,&ExportDialog::accept);
-    connect(formats,&QComboBox::currentIndexChanged,this,[this]{applySuffix(); updatePreview();});
+    auto updateBadges=[this,entire,selection,collection]{
+        entire->setFileBadges(1,suffix()); selection->setFileBadges(1,suffix()); collection->setFileBadges(3,suffix());
+    };
+    updateBadges();
+    connect(formats,&QComboBox::currentIndexChanged,this,[this,updateBadges]{applySuffix(); updatePreview(); updateBadges();});
     setStyleSheet(R"(
         QDialog#exportDialog {background:#242528;border:1px solid #707277;border-radius:9px;}
         QLabel,QPushButton,QComboBox,QLineEdit {color:#f4f4f4;font:15px Arial,"Liberation Sans",sans-serif;}
-        QRadioButton,QGroupBox,QListWidget {color:#f0f1f3;font:15px Arial;}
+        QGroupBox,QListWidget {color:#f0f1f3;font:15px Arial;}
         QGroupBox {border:1px solid #585a5e;border-radius:4px;margin-top:8px;padding-top:8px;}
         QGroupBox::title {subcontrol-origin:margin;left:8px;}
-        QRadioButton::indicator {width:15px;height:15px;border:1px solid #a8abb0;border-radius:8px;background:#28292c;}
-        QRadioButton::indicator:checked {background:qradialgradient(cx:.5,cy:.5,radius:.5,fx:.5,fy:.5,stop:0 white,stop:.34 white,stop:.38 #168aff,stop:1 #168aff);}
-        QRadioButton:disabled {color:#85878a;}
         QListWidget {background:#262729;border:1px solid #54565a;}
-        QLabel#collectionHint {color:#b7b9bd;font-size:12px;padding-left:22px;}
         QLabel#dialogTitle {font-size:18px;font-weight:bold;}
         QFrame#line {background:#545558;}
         QComboBox,QLineEdit,QPushButton {background:#262729;border:1px solid #747578;border-radius:5px;padding:4px 8px;}

@@ -82,8 +82,23 @@ foreach(shader grid.vert grid.frag surface.vert surface.frag outline.vert outlin
 endforeach()
 qt_add_resources(simplecut_view shaders PREFIX "/shaders" BASE "${CMAKE_CURRENT_BINARY_DIR}/shaders" FILES ${shaders})
 qt_add_resources(simplecut_view navigation PREFIX "/navigation" BASE desktop/assets FILES desktop/assets/blender-navigation.json)
-add_library(simplecut_ui STATIC desktop/app/loading_overlay.cpp desktop/app/object_properties.cpp desktop/app/cut_fill_picker.cpp desktop/app/selection_panel.cpp desktop/app/export_dialog.cpp desktop/app/window.cpp desktop/app/appearance_palette.cpp)
+add_library(simplecut_ui STATIC desktop/app/preview_tile.cpp desktop/app/loading_overlay.cpp desktop/app/object_properties.cpp desktop/app/cut_fill_picker.cpp desktop/app/selection_panel.cpp desktop/app/export_dialog.cpp desktop/app/window.cpp desktop/app/appearance_palette.cpp)
 target_link_libraries(simplecut_ui PUBLIC simplecut_view simplecut_io PRIVATE Qt6::Concurrent)
+qt_add_resources(simplecut_ui option_previews PREFIX "/previews" BASE desktop/assets/previews FILES
+    desktop/assets/previews/automatic.png
+    desktop/assets/previews/collection.png
+    desktop/assets/previews/current-selection.png
+    desktop/assets/previews/edge-protection.png
+    desktop/assets/previews/entire-model.png
+    desktop/assets/previews/island-gap.png
+    desktop/assets/previews/island.png
+    desktop/assets/previews/join-islands.png
+    desktop/assets/previews/line-half.png
+    desktop/assets/previews/neck.png
+    desktop/assets/previews/part.png
+    desktop/assets/previews/plate.png
+    desktop/assets/previews/seam.png
+)
 qt_add_resources(simplecut_ui cut_previews PREFIX "/cut" BASE desktop/assets FILES desktop/assets/schulterpanzer-fuelloptionen.png)
 qt_add_resources(simplecut_ui models PREFIX "/models" BASE desktop/assets FILES desktop/assets/Grabensoldat.stl)
 qt_add_executable(SimpleCut WIN32 MACOSX_BUNDLE desktop/app/main.cpp)

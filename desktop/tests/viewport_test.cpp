@@ -1,4 +1,5 @@
 #include "app/window.h"
+#include "app/preview_tile.h"
 #include "app/appearance_palette.h"
 #include "viewport/viewport.h"
 #include <QApplication>
@@ -478,6 +479,42 @@ private slots:
         history.reset(state);
         QCOMPARE(history.index(),0); QCOMPARE(history.last(),0);
     }
+    void illustratedOptionsFitViewport() {
+        sc::Window window; window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *view=window.findChild<sc::Viewport*>();
+        auto *select=window.findChild<QToolButton*>("selectionTool");
+        auto *settings=window.findChild<QToolButton*>("selectionSettings");
+        auto *panel=window.findChild<sc::SelectionPanel*>();
+        auto *method=window.findChild<sc::PreviewChoices*>("selectionMethod");
+        auto *angles=window.findChild<sc::PreviewChoices*>("angleSnap");
+        QTest::mouseClick(select,Qt::LeftButton);
+        QTest::mouseClick(method->group->button(1),Qt::LeftButton);
+        for(auto *choice:angles->group->buttons()) {
+            QVERIFY(choice->isVisible()); QVERIFY(!choice->toolTip().isEmpty());
+            QTest::mouseClick(choice,Qt::LeftButton); QVERIFY(choice->isChecked());
+        }
+        QTest::mouseClick(method->group->button(0),Qt::LeftButton);
+        QTest::mouseClick(settings,Qt::LeftButton);
+        auto *detection=panel->findChild<sc::PreviewChoices*>("detectionMode");
+        for(auto *choice:detection->group->buttons()) {
+            QVERIFY(!choice->toolTip().isEmpty()); QTest::mouseClick(choice,Qt::LeftButton);
+            QCOMPARE(int(panel->options().mode),detection->group->id(choice));
+        }
+        int images=0;
+        for(auto *label:panel->findChildren<QLabel*>()) if(!label->pixmap().isNull()) {
+            QVERIFY(!label->toolTip().isEmpty()); ++images;
+        }
+        QCOMPARE(images,3);
+        QCOMPARE(panel->verticalScrollBar()->maximum(),0); QCOMPARE(panel->horizontalScrollBar()->maximum(),0);
+        window.resize(window.minimumSize()); view->setQuad(true); QApplication::processEvents();
+        QVERIFY(view->rect().contains(panel->geometry()));
+        auto *reset=panel->findChild<QPushButton*>("selectionReset");
+        panel->ensureWidgetVisible(reset,0,0); QApplication::processEvents();
+        QVERIFY(panel->viewport()->rect().contains(reset->mapTo(panel->viewport(),reset->rect().center())));
+        QTest::mouseClick(reset,Qt::LeftButton); QCOMPARE(panel->options().mode,sc::DetectionMode::Automatic);
+        QTest::mouseClick(settings,Qt::LeftButton); QVERIFY(!panel->isVisible());
+    }
     void lineHalfInEveryPane() {
         sc::Window window;
         window.resize(1180,820);
@@ -487,10 +524,10 @@ private slots:
         auto *view=window.findChild<sc::Viewport*>();
         QTRY_COMPARE_WITH_TIMEOUT(window.findChild<QListWidget*>("objects")->count(),1,20000);
         QTest::mouseClick(window.findChild<QToolButton*>("selectionTool"),Qt::LeftButton);
-        auto *method=window.findChild<QComboBox*>("selectionMethod");
-        method->setCurrentIndex(method->findText("Line Half"));
-        auto *snap=window.findChild<QComboBox*>("angleSnap");
-        QVERIFY(snap->isVisible()); QCOMPARE(snap->currentData().toInt(),15);
+        auto *method=window.findChild<sc::PreviewChoices*>("selectionMethod");
+        QTest::mouseClick(method->group->button(1),Qt::LeftButton);
+        auto *snap=window.findChild<sc::PreviewChoices*>("angleSnap");
+        QVERIFY(snap->isVisible()); QCOMPARE(snap->group->checkedId(),15);
         auto model=sc::readModel(":/models/Grabensoldat.stl");
         const int triangles=int(model->triangles.size()/3);
         auto drag=[&](QPoint a,QPoint b) {
@@ -553,8 +590,8 @@ private slots:
         auto topology=std::make_shared<sc::MeshSelection>(*model);
         view->setModel(model,topology); view->selectObject(0);
         QTest::mouseClick(window.findChild<QToolButton*>("selectionTool"),Qt::LeftButton);
-        window.findChild<QComboBox*>("selectionMethod")->setCurrentIndex(1);
-        auto *snap=window.findChild<QComboBox*>("angleSnap");
+        QTest::mouseClick(window.findChild<sc::PreviewChoices*>("selectionMethod")->group->button(1),Qt::LeftButton);
+        auto *snap=window.findChild<sc::PreviewChoices*>("angleSnap");
         const auto rect=view->rect();
         const auto center=(model->minimum+model->maximum)*.5f;
         const auto half=(model->maximum-model->minimum)*.5f;
@@ -597,7 +634,7 @@ private slots:
             check(moved,normal);
         }
         for(int increment:{0,15,45,90}) for(int axis=0;axis<3;++axis) {
-            snap->setCurrentIndex(snap->findData(increment)); begin();
+            QTest::mouseClick(snap->group->button(increment),Qt::LeftButton); begin();
             QPoint start,end;
             for(int dy=-55;dy<=55 && start.isNull();dy+=2)
                 for(int dx=-55;dx<=55 && start.isNull();dx+=2) {
@@ -979,6 +1016,8 @@ private slots:
                 auto *name=dialog->findChild<QLineEdit*>("exportName");
                 auto *files=dialog->findChild<QListWidget*>("exportPreview");
                 auto *regularCollection=dialog->findChildren<QRadioButton*>().at(2);
+                QCOMPARE(regularCollection->text(),"Collection");
+                QVERIFY(!regularCollection->toolTip().isEmpty());
                 if(direct) {
                     QVERIFY(!regularCollection->isVisible() && !name->isVisible());
                     QCOMPARE(files->count(),2);
@@ -1175,18 +1214,18 @@ private slots:
         auto infos=fine->findChildren<QPushButton*>("selectionInfo");
         QCOMPARE(infos.size(),4);
         for(auto *info:infos) QVERIFY(!info->toolTip().isEmpty());
-        auto *mode=fine->findChild<QComboBox*>("detectionMode"); QVERIFY(mode);
-        QCOMPARE(mode->count(),5);
+        auto *mode=fine->findChild<sc::PreviewChoices*>("detectionMode"); QVERIFY(mode);
+        QCOMPARE(mode->group->buttons().size(),5);
         auto *join=fine->findChild<QCheckBox*>(); QVERIFY(join);
-        mode->setCurrentIndex(int(sc::DetectionMode::Island));
+        QTest::mouseClick(mode->group->button(int(sc::DetectionMode::Island)),Qt::LeftButton);
         QVERIFY(!join->isEnabled());
-        mode->setCurrentIndex(int(sc::DetectionMode::Concavities));
+        QTest::mouseClick(mode->group->button(int(sc::DetectionMode::Concavities)),Qt::LeftButton);
         auto sliders=fine->findChildren<QSlider*>();
         QCOMPARE(sliders.size(),2); for(auto *s:sliders) s->setValue(10);
         auto *reset=fine->findChild<QPushButton*>("selectionReset"); QVERIFY(reset);
         QTest::mouseClick(reset,Qt::LeftButton);
         QCOMPARE(fine->options().gap,45); QCOMPARE(fine->options().edgeProtection,70);
-        QCOMPARE(mode->currentIndex(),0); QVERIFY(join->isEnabled());
+        QCOMPARE(mode->group->checkedId(),0); QVERIFY(join->isEnabled());
         QTest::mouseClick(join,Qt::LeftButton);
         QVERIFY(!fine->options().joinIslands);
         QTest::mouseMove(view,helmet); scroll(120);
