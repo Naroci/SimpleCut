@@ -90,7 +90,7 @@ Part copyPolygons(const aiMesh &mesh,std::optional<QColor> material) {
     for (unsigned i = 0; i < mesh.mNumVertices; ++i) {
         const auto p = vector(mesh.mVertices[i]);
         if (!std::isfinite(p.x()) || !std::isfinite(p.y()) || !std::isfinite(p.z()))
-            fail("Ungültige Koordinaten im Modell.");
+            fail("The model contains invalid coordinates.");
         part.positions.push_back(p);
         if (mesh.HasNormals()) part.normals.push_back(vector(mesh.mNormals[i]));
     }
@@ -126,7 +126,7 @@ QString writeMaterials(const Model &model,const QString &path,std::optional<QCol
     QFile existing(target);
     if (existing.exists()) {
         if (existing.open(QIODevice::ReadOnly) && existing.readAll()==data) return name;
-        fail("Vorhandene Materialdatei hat anderen Inhalt: "+target);
+        fail("Existing material file has different contents: "+target);
     }
     QSaveFile file(target);
     if (!file.open(QIODevice::WriteOnly) || file.write(data)!=data.size() || !file.commit()) fail(file.errorString());
@@ -163,7 +163,7 @@ void writeObj(const Model &model, QIODevice &device, const QString &library,std:
         normalBase += part.normals.size();
     }
     out.flush();
-    if (out.status() != QTextStream::Ok) fail("OBJ konnte nicht geschrieben werden.");
+    if (out.status() != QTextStream::Ok) fail("Could not write the OBJ file.");
 }
 
 void writeStl(const Model &model, QIODevice &device) {
@@ -181,7 +181,7 @@ void writeStl(const Model &model, QIODevice &device) {
         for (const auto &v : {n,a,b,c}) out << v.x() << v.y() << v.z();
         out << quint16(0);
     }
-    if (out.status() != QDataStream::Ok) fail("STL konnte nicht geschrieben werden.");
+    if (out.status() != QDataStream::Ok) fail("Could not write the STL file.");
 }
 }
 
@@ -190,7 +190,7 @@ std::shared_ptr<Model> readModel(const QString &path) {
     if(suffix=="blend") return readBlend(path);
     if(suffix=="ply" || suffix=="gltf" || suffix=="glb" || suffix=="3mf" || suffix=="fbx")
         return readSceneModel(path,QString::fromLatin1(suffix));
-    if(suffix!="obj" && suffix!="stl") fail("Unbekanntes 3D-Dateiformat: "+QString::fromLatin1(suffix));
+    if(suffix!="obj" && suffix!="stl") fail("Unsupported 3D file format: "+QString::fromLatin1(suffix));
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) fail(file.errorString());
     Assimp::Importer reader;
@@ -223,7 +223,7 @@ std::shared_ptr<Model> readModel(const QString &path) {
         const auto &mesh = *scene->mMeshes[i];
         if (!hasSurface(mesh)) continue;
         const auto base = model->vertices.size();
-        if (base + mesh.mNumVertices > UINT32_MAX) fail("Zu viele Punkte für den Viewport.");
+        if (base + mesh.mNumVertices > UINT32_MAX) fail("The model has too many vertices for the viewport.");
         auto &part=model->parts.at(partIndex++);
         const auto triangleStart=model->triangles.size();
         QVector4D material;
@@ -252,7 +252,7 @@ std::shared_ptr<Model> readModel(const QString &path) {
         }
         part.triangleIndexCount=model->triangles.size()-triangleStart;
     }
-    if (model->triangles.empty()) fail("Die Datei enthält keine darstellbaren Flächen.");
+    if (model->triangles.empty()) fail("The file contains no renderable faces.");
     return model;
 }
 
@@ -271,7 +271,7 @@ QString modelOpenFilter() {
         const auto suffix=QString::fromLatin1(format.extension);
         patterns<<"*."+suffix<<"*."+suffix.toUpper();
     }
-    return "3D-Modelle ("+patterns.join(' ')+");;Alle Dateien (*)";
+    return "3D Models ("+patterns.join(' ')+");;All Files (*)";
 }
 
 QStringList exportFilters() {
@@ -296,7 +296,7 @@ void writeModel(const Model &model, const QString &path,std::optional<QColor> ba
     else if (format == "3mf") write3mf(model,file,baseColor);
     else if (format == "blend") writeBlend(model,file,baseColor);
     else if (format == "fbx" || format == "gltf" || format == "glb") writeScene(model,file,format,baseColor);
-    else fail("Unbekannte Exportendung: "+format);
+    else fail("Unsupported export extension: "+format);
     if (!file.commit()) fail(file.errorString());
 }
 }

@@ -42,9 +42,9 @@ private:
 };
 struct Example { CutFill mode; const char *title; const char *help; };
 constexpr std::array examples{
-    Example{CutFill::Open,"Offen","Beide Schnittseiten bleiben offen. Es entstehen keine neuen Abschlussflächen."},
-    Example{CutFill::Follow,"Form folgen","Beide Schnittseiten werden entlang des räumlichen Schnittrands geschlossen. Ein unebener Rand ergibt einen entsprechend geformten Abschluss."},
-    Example{CutFill::Flat,"Flach füllen","Beide Schnittseiten erhalten einen ebenen Abschluss. Bei unebenem Schnittrand verbinden neue Flächen den Rand mit der Ebene."}
+    Example{CutFill::Open,"Open","Leave both cut boundaries open."},
+    Example{CutFill::Follow,"Follow Shape","Cap both sides along the 3D cut boundary. The cap follows the shape of an uneven rim."},
+    Example{CutFill::Flat,"Flat Fill","Create a flat cap on each side. New faces connect an uneven rim to the cap plane."}
 };
 }
 CutFillPicker::CutFillPicker(QWidget *parent):QWidget(parent),choices(new QButtonGroup(this)) {

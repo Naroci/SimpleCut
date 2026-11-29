@@ -24,7 +24,7 @@ QString portableName(QString name) {
     static const QRegularExpression unsafe(R"tag([\x00-\x1f<>:"/\\|?*])tag");
     name=name.normalized(QString::NormalizationForm_C).trimmed().replace(unsafe,"_");
     while(name.endsWith('.') || name.endsWith(' ')) name.chop(1);
-    return name.isEmpty() ? QStringLiteral("Objekt") : name;
+    return name.isEmpty() ? QStringLiteral("Object") : name;
 }
 }
 
@@ -33,7 +33,7 @@ Model selectedGeometry(const Model &source,std::span<const int> faces) {
     std::sort(ids.begin(),ids.end());
     ids.erase(std::unique(ids.begin(),ids.end()),ids.end());
     if(ids.empty() || ids.front()<0 || size_t(ids.back())>=source.triangles.size()/3)
-        fail("Bitte zuerst eine gültige Auswahl bestätigen.");
+        fail("Confirm a valid selection first.");
     Model result;
     size_t first=0,vertexBase=0;
     auto begin=ids.begin();
@@ -73,7 +73,7 @@ Model selectedGeometry(const Model &source,std::span<const int> faces) {
 
 QStringList collectionNames(const Model &source,const QString &sourcePath,const QString &suffix) {
     if(!std::ranges::any_of(exportFilters(),[&](const QString &filter){ return exportSuffix(filter)==suffix; }))
-        fail("Unbekanntes Exportformat.");
+        fail("Unsupported export format.");
     auto stem=portableName(QFileInfo(sourcePath).completeBaseName());
     static const QRegularExpression reserved(R"(^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])($|\.))",
                                              QRegularExpression::CaseInsensitiveOption);
@@ -94,10 +94,10 @@ QStringList collectionNames(const Model &source,const QString &sourcePath,const 
 void writeCollection(const Model &source,const QString &sourcePath,const QString &suffix,
                      const QDir &destination,std::optional<QColor> baseColor) {
     auto names=collectionNames(source,sourcePath,suffix);
-    if(names.isEmpty()) fail("Keine Objekte zum Exportieren vorhanden.");
+    if(names.isEmpty()) fail("There are no objects to export.");
     for(const auto &name:names) {
         if(QFileInfo::exists(destination.filePath(name)))
-            fail("Datei bereits vorhanden: "+name+". Bitte einen anderen Zielordner wählen.");
+            fail("File already exists: "+name+". Choose another destination folder.");
     }
     QTemporaryDir stage(destination.filePath(".simplecut-XXXXXX"));
     if(!stage.isValid()) fail(stage.errorString());
@@ -120,7 +120,7 @@ void writeCollection(const Model &source,const QString &sourcePath,const QString
                 QFile existing(target);
                 if(name.endsWith(".mtl") && staged.open(QIODevice::ReadOnly) &&
                    existing.open(QIODevice::ReadOnly) && staged.readAll()==existing.readAll()) continue;
-                fail("Export fehlgeschlagen: "+target+" — "+staged.errorString());
+                fail("Export failed: "+target+" — "+staged.errorString());
             }
             published.push_back(target);
         }

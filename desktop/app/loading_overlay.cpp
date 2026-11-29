@@ -5,7 +5,7 @@
 namespace sc {
 LoadingOverlay::LoadingOverlay(QWidget *viewport):QWidget(viewport) {
     setObjectName("loadingOverlay");
-    setAccessibleName("Modell wird geladen");
+    setAccessibleName("Loading model");
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setFocusPolicy(Qt::NoFocus);
     hide();
@@ -17,13 +17,13 @@ LoadingOverlay::LoadingOverlay(QWidget *viewport):QWidget(viewport) {
     connect(&animation,&QTimer::timeout,this,qOverload<>(&LoadingOverlay::update));
 }
 void LoadingOverlay::begin(const QString &filename) {
-    finish(); file=filename; setStage("Geometrie einlesen …"); delay.start(350);
+    finish(); file=filename; setStage("Reading geometry…"); delay.start(350);
 }
 void LoadingOverlay::setStage(const QString &text) {
     stage=text; setAccessibleDescription(file+" · "+stage); update();
 }
 void LoadingOverlay::awaitFrame() {
-    waitingForFrame=true; setStage("Ansicht aufbauen …");
+    waitingForFrame=true; setStage("Preparing viewport…");
 }
 void LoadingOverlay::frameReady() {
     if(waitingForFrame) finish();
@@ -45,7 +45,7 @@ void LoadingOverlay::paintEvent(QPaintEvent *) {
         QRect area(card.left()+67,card.top()+y,std::max(0,w-81),24);
         p.drawText(area,Qt::AlignLeft|Qt::AlignVCenter,p.fontMetrics().elidedText(text,Qt::ElideMiddle,area.width()));
     };
-    line(11,"Modell wird geladen",17,true,Qt::white);
+    line(11,"Loading model",17,true,Qt::white);
     line(38,file,15,false,Qt::white);
     line(62,stage,13,false,QColor("#c1c3c7"));
 }

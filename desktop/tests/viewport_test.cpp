@@ -629,6 +629,21 @@ private slots:
         auto *dimensions=window.findChild<QLabel*>("propertyDimensions");
         QString initialDimensions=dimensions->text();
         QStringList positions{position->text()};
+        if(!capture.isEmpty()) {
+            QTest::mouseClick(window.findChild<QPushButton*>("single"),Qt::LeftButton);
+            sc::MoveGizmo arrow(perspective,view->rect(),(pivot-center)*scale,scale);
+            const auto start=(arrow.origin+.8*(arrow.tips[0]-arrow.origin)).toPoint();
+            const auto end=start+QPoint(279,0);
+            QTest::mousePress(view,Qt::LeftButton,{},start);
+            QTest::mouseMove(view,end);
+            QTest::mouseRelease(view,Qt::LeftButton,{},end);
+            QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
+            view->grabFramebuffer();
+            QVERIFY(window.grab().save(QDir(capture).filePath("schulterplatte-verschoben.png")));
+            QTest::keyClick(&window,Qt::Key_Z,Qt::ControlModifier);
+            QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
+            QTest::mouseClick(window.findChild<QPushButton*>("quad"),Qt::LeftButton);
+        }
         QSignalSpy moves(view,&sc::Viewport::translateObject);
         for(int pane=0;pane<4;++pane) {
             auto camera=perspective;
@@ -764,7 +779,7 @@ private slots:
         QTemporaryDir tmp;
         QFile input(tmp.filePath("Start.obj"));
         QVERIFY(input.open(QIODevice::WriteOnly));
-        input.write("o Schild\nv 2 3 4\nv 7 3 4\nv 2 5 4\nf 1 2 3\n"); input.close();
+        input.write("o Shield\nv 2 3 4\nv 7 3 4\nv 2 5 4\nf 1 2 3\n"); input.close();
         sc::Window window; window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         auto *objects=window.findChild<QListWidget*>("objects");
@@ -793,10 +808,10 @@ private slots:
     }
     void exportSelectionAndCollection() {
         QTemporaryDir temp;
-        QFile fixture(temp.filePath("Modell.v2.obj"));
+        QFile fixture(temp.filePath("Model.v2.obj"));
         QVERIFY(fixture.open(QIODevice::WriteOnly));
-        fixture.write("o Schild\nv 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n"
-                      "o Helm\nv 5 5 5\nv 6 5 5\nv 6 6 5\nv 5 6 5\nf 4 5 6 7\n");
+        fixture.write("o Shield\nv 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n"
+                      "o Helmet\nv 5 5 5\nv 6 5 5\nv 6 6 5\nv 5 6 5\nf 4 5 6 7\n");
         fixture.close();
         sc::Window window;
         window.show();
@@ -822,7 +837,7 @@ private slots:
                 if(direct) {
                     QVERIFY(!regularCollection->isVisible() && !name->isVisible());
                     QCOMPARE(files->count(),2);
-                    QCOMPARE(files->item(1)->text(),"Modell.v2.Helm.stl");
+                    QCOMPARE(files->item(1)->text(),"Model.v2.Helmet.stl");
                     auto capture=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
                     if(!capture.isEmpty()) QVERIFY(dialog->grab().save(QDir(capture).filePath("collection-direktexport.png")));
                 } else {
@@ -831,17 +846,17 @@ private slots:
                     auto *selection=dialog->findChildren<QRadioButton*>().at(1);
                     QTest::mouseClick(selection,Qt::LeftButton,{},QPoint(10,selection->height()/2));
                     QVERIFY(selection->isChecked() && name->isVisible() && !files->isVisible());
-                    QCOMPARE(name->text(),"Modell.v2.Auswahl.stl");
+                    QCOMPARE(name->text(),"Model.v2.Selection.stl");
                 }
                 QTest::mouseClick(dialog->findChild<QPushButton*>("confirmExport"),Qt::LeftButton);
             });
             QTest::mouseClick(window.findChild<QPushButton*>(direct?"collectionExport":"exportButton"),Qt::LeftButton);
             QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
-            QVERIFY(QFile::exists(temp.filePath(direct?"Modell.v2.Helm.stl":"Modell.v2.Auswahl.stl")));
+            QVERIFY(QFile::exists(temp.filePath(direct?"Model.v2.Helmet.stl":"Model.v2.Selection.stl")));
         }
-        QCOMPARE(sc::readModel(temp.filePath("Modell.v2.Schild.stl"))->triangles.size(),3U);
-        QCOMPARE(sc::readModel(temp.filePath("Modell.v2.Helm.stl"))->triangles.size(),6U);
-        QCOMPARE(sc::readModel(temp.filePath("Modell.v2.Auswahl.stl"))->minimum,QVector3D(5,5,5));
+        QCOMPARE(sc::readModel(temp.filePath("Model.v2.Shield.stl"))->triangles.size(),3U);
+        QCOMPARE(sc::readModel(temp.filePath("Model.v2.Helmet.stl"))->triangles.size(),6U);
+        QCOMPARE(sc::readModel(temp.filePath("Model.v2.Selection.stl"))->minimum,QVector3D(5,5,5));
     }
     void modelAndNavigation() {
         sc::Window window;

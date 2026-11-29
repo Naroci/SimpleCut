@@ -1,7 +1,10 @@
 #include "window.h"
 #include <QApplication>
 #include <QTimer>
+#include <QLocale>
 int main(int argc,char **argv) {
+    QLocale::setDefault(QLocale(QLocale::English,QLocale::UnitedStates));
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc,argv);
     app.setApplicationName("SimpleCut");
     sc::Window window;

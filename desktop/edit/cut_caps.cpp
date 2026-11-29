@@ -37,7 +37,7 @@ Loop measure(Ring ring,const std::vector<QVector3D> &p) {
         l.normal+=QVector3D::crossProduct(a,b);
     }
     // Scale before normalizing to support small features in model units.
-    if(l.normal.lengthSquared()==0) throw std::runtime_error("Schnittkontur umschließt keine Fläche.");
+    if(l.normal.lengthSquared()==0) throw std::runtime_error("The cut outline encloses no faces.");
     l.normal/=l.normal.length();
     return l;
 }
@@ -166,7 +166,7 @@ std::vector<Triangle> capRings(std::vector<QVector3D> &p,std::vector<Ring> rings
             }
         }
         if(!valid) {
-            if(group.size()!=1) throw std::runtime_error("Schnittfläche mit Innenkontur ist nicht eindeutig füllbar.");
+            if(group.size()!=1) throw std::runtime_error("Cannot determine how to fill this cut surface around its inner boundary.");
             if(fill==CutFill::Follow) patch=curvedDisk(l,p);
             else {
                 // A folded spatial rim has no simple planar projection. Keep

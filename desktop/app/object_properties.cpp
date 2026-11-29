@@ -10,7 +10,7 @@
 
 namespace sc {
 namespace {
-const QLocale german(QLocale::German,QLocale::Germany);
+const QLocale english(QLocale::English,QLocale::UnitedStates);
 QString axis(const char *letter,const char *color,const QString &value) {
     return QString("<span style='color:%1'>%2</span>&nbsp;%3").arg(color,letter,value);
 }
@@ -27,8 +27,8 @@ ObjectProperties::ObjectProperties(const QIcon &cube,QWidget *parent):QWidget(pa
     auto *column=new QVBoxLayout(this);
     column->setContentsMargins(0,1,0,0); column->setSpacing(0);
     auto *toggle=new QToolButton;
-    toggle->setObjectName("propertiesToggle"); toggle->setText("Eigenschaften");
-    toggle->setAccessibleName("Eigenschaften ein- oder ausklappen");
+    toggle->setObjectName("propertiesToggle"); toggle->setText("Properties");
+    toggle->setAccessibleName("Show or hide properties");
     toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     toggle->setCheckable(true); toggle->setChecked(true); toggle->setArrowType(Qt::DownArrow);
     toggle->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed); toggle->setFixedHeight(29);
@@ -37,7 +37,7 @@ ObjectProperties::ObjectProperties(const QIcon &cube,QWidget *parent):QWidget(pa
     auto *content=new QVBoxLayout(body);
     content->setAlignment(Qt::AlignTop);
     content->setContentsMargins(19,2,14,12); content->setSpacing(0);
-    empty=new QLabel("Kein Objekt ausgewählt"); empty->setObjectName("propertiesEmpty");
+    empty=new QLabel("No object selected"); empty->setObjectName("propertiesEmpty");
     content->addWidget(empty);
     details=new QWidget; content->addWidget(details);
     auto *lines=new QVBoxLayout(details); lines->setContentsMargins(0,0,0,0); lines->setSpacing(4);
@@ -71,10 +71,10 @@ ObjectProperties::ObjectProperties(const QIcon &cube,QWidget *parent):QWidget(pa
 QString ObjectProperties::unit() const { return centimetres ? "cm" : "mm"; }
 QString ObjectProperties::length(float value) const {
     const double n=centimetres ? double(value)/10. : value;
-    if(n!=0 && std::abs(n)<.001) return german.toString(n,'g',3);
-    auto text=german.toString(n,'f',3);
+    if(n!=0 && std::abs(n)<.001) return english.toString(n,'g',3);
+    auto text=english.toString(n,'f',3);
     while(text.endsWith('0')) text.chop(1);
-    if(text.endsWith(german.decimalPoint())) text.chop(1);
+    if(text.endsWith(english.decimalPoint())) text.chop(1);
     return text;
 }
 void ObjectProperties::setObject(const Part *part,const QString &path) {
@@ -92,12 +92,12 @@ void ObjectProperties::setObject(const Part *part,const QString &path) {
     const auto pointCount=std::unique(points.begin(),points.end())-points.begin();
     name->setText(part->name); name->setToolTip(part->name);
     setMeasurements(lo,hi,part->orientation);
-    dimensions->setToolTip("Maße entlang der Weltachsen. Rotation relativ zur importierten Ausrichtung.");
-    position->setToolTip("Mitte der Objektbegrenzung in Weltkoordinaten");
-    counts=german.toString(qlonglong(pointCount))+" Punkte   ·   "+german.toString(qulonglong(part->triangleIndexCount/3))+" Dreiecke";
+    dimensions->setToolTip("Dimensions along the world axes. Rotation is relative to the imported orientation.");
+    position->setToolTip("Center of the object's bounding box in world coordinates");
+    counts=english.toString(qlonglong(pointCount))+" vertices   ·   "+english.toString(qulonglong(part->triangleIndexCount/3))+" triangles";
     material=part->materialColor;
     updateMaterial();
-    source->setText(QFileInfo(path).fileName()+"   ·   1 Modelleinheit = 1 mm");
+    source->setText(QFileInfo(path).fileName()+"   ·   1 model unit = 1 mm");
     source->setToolTip(path);
 }
 void ObjectProperties::previewTransform(const Part &part,const PartTransform &delta) {
@@ -116,10 +116,10 @@ void ObjectProperties::setMeasurements(QVector3D lo,QVector3D hi,QQuaternion ori
     setOffset({});
     auto degrees=[](float value) {
         if(std::abs(value)<.05f) return QString("0°");
-        return german.toString(double(value),'f',1)+QStringLiteral("°");
+        return english.toString(double(value),'f',1)+QStringLiteral("°");
     };
     const auto angles=orientation.toEulerAngles();
-    dimensions->setText(caption("Maße")+length(size.x())+" × "+length(size.y())+" × "+length(size.z())
+    dimensions->setText(caption("Dimensions")+length(size.x())+" × "+length(size.y())+" × "+length(size.z())
         +" "+unit()+"&emsp;&emsp;"+caption("Rotation")+vectorText(degrees(angles.x()),degrees(angles.y()),degrees(angles.z())));
 }
 void ObjectProperties::setOffset(QVector3D delta) {
@@ -132,7 +132,7 @@ void ObjectProperties::setBaseColor(std::optional<QColor> color) {
     updateMaterial();
 }
 void ObjectProperties::updateMaterial() {
-    const QString info=material ? "Material "+material->name() : baseColor ? "Grundfarbe "+baseColor->name() : "Ohne Material";
+    const QString info=material ? "Material "+material->name() : baseColor ? "Base color "+baseColor->name() : "No material";
     geometry->setText(counts+"   ·   "+info);
 }
 }

@@ -34,7 +34,7 @@ PackageInfo packageInfo(const QString &path) {
             break;
         }
     }
-    if(target.isEmpty()) throw std::runtime_error("3MF enthält keinen Verweis auf das Druckmodell.");
+    if(target.isEmpty()) throw std::runtime_error("The 3MF package has no reference to a print model.");
     QXmlStreamReader xml(zip.fileData(QDir::cleanPath(target)));
     PackageInfo info;
     const QHash<QString,float> units{{"micron",.001f},{"millimeter",1},{"centimeter",10},{"meter",1000},{"inch",25.4f},{"foot",304.8f}};
@@ -44,7 +44,7 @@ PackageInfo packageInfo(const QString &path) {
         const auto attr=xml.attributes();
         if(xml.name()==u"model" && attr.hasAttribute("unit")) {
             auto it=units.constFind(attr.value("unit").toString());
-            if(it==units.cend()) throw std::runtime_error("Unbekannte 3MF-Längeneinheit.");
+            if(it==units.cend()) throw std::runtime_error("Unknown 3MF length unit.");
             info.millimetres=it.value();
         }
         if(xml.name()==u"object") info.names.insert(attr.value("id").toString(),attr.value("name").toString());
@@ -83,7 +83,7 @@ void appendNode(Model &model,const aiNode &node,const QMatrix4x4 &parent,const s
         for(auto &p:part.positions) {
             p=matrix.map(p);
             if(!std::isfinite(p.x()) || !std::isfinite(p.y()) || !std::isfinite(p.z()))
-                throw std::runtime_error("Ungültige Weltkoordinaten im Modell.");
+                throw std::runtime_error("The model contains invalid world coordinates.");
         }
         for(auto &n:part.normals) n=transformNormal(normals,n);
         if(matrix.determinant()<0) {
@@ -127,7 +127,7 @@ std::shared_ptr<Model> readSceneModel(const QString &path,const QString &format)
         }
     }
     scene=reader.ApplyPostProcessing(aiProcess_Triangulate);
-    if(!scene || !scene->mRootNode) throw std::runtime_error("Die Szene konnte nicht trianguliert werden.");
+    if(!scene || !scene->mRootNode) throw std::runtime_error("Could not triangulate the scene.");
     for(unsigned i=0;i<scene->mNumMeshes;++i) {
         const auto &mesh=*scene->mMeshes[i];
         auto &indices=meshes.at(i).triangles;
@@ -143,7 +143,7 @@ std::shared_ptr<Model> readSceneModel(const QString &path,const QString &format)
     } else basis.scale(package.millimetres);
     auto result=std::make_shared<Model>();
     appendNode(*result,*scene->mRootNode,basis,meshes,package);
-    if(result->triangles.empty()) throw std::runtime_error("Die Datei enthält keine darstellbaren Mesh-Flächen.");
+    if(result->triangles.empty()) throw std::runtime_error("The file contains no renderable mesh faces.");
     return result;
 }
 }

@@ -16,7 +16,7 @@ std::vector<Ring> seamLoops(const std::map<Edge,Incidence> &edges) {
     for(auto &[key,e]:edges) {
         if(!e.counts[0] || !e.counts[1]) continue;
         if(e.counts[0]!=1 || e.counts[1]!=1 || e.selected.first!=e.rest.second)
-            throw std::runtime_error("Uneindeutige Schnittkante. Auswahl anpassen oder offen abtrennen.");
+            throw std::runtime_error("Ambiguous cut edge. Adjust the selection or choose Open.");
         next.emplace(e.selected.second,e.selected.first);
     }
     std::vector<Ring> loops;
@@ -27,14 +27,14 @@ std::vector<Ring> seamLoops(const std::map<Edge,Incidence> &edges) {
         for(;;) {
             if(auto it=active.find(v);it!=active.end()) {
                 auto start=it->second;
-                if(path.size()-start<3) throw std::runtime_error("Entarteter Schnittrand.");
+                if(path.size()-start<3) throw std::runtime_error("Degenerate cut boundary.");
                 loops.emplace_back(path.begin()+start,path.end());
                 for(auto w:loops.back()) active.erase(w);
                 path.resize(start);
                 if(path.empty()) break;
             }
             auto edge=next.find(v);
-            if(edge==next.end()) throw std::runtime_error("Offener Schnittverlauf. Zum Füllen einen geschlossenen Bereich auswählen.");
+            if(edge==next.end()) throw std::runtime_error("The cut boundary is open. Select a closed region to fill it.");
             active[v]=path.size(); path.push_back(v);
             v=edge->second; next.erase(edge);
         }
@@ -156,10 +156,10 @@ CutResult cutSelection(const Model &source,std::span<const int> selection,CutFil
     std::vector<bool> selected(source.triangles.size()/3);
     size_t marked=0;
     for(int id:selection) {
-        if(id<0 || size_t(id)>=selected.size()) throw std::runtime_error("Auswahl gehört nicht zum aktuellen Modell.");
+        if(id<0 || size_t(id)>=selected.size()) throw std::runtime_error("This selection belongs to a different model.");
         if(!selected[id]) {selected[id]=true; ++marked;}
     }
-    if(!marked || marked==selected.size()) throw std::runtime_error("Zum Abtrennen einen Teil des Modells auswählen.");
+    if(!marked || marked==selected.size()) throw std::runtime_error("Select part of the model to separate it.");
     CutResult result{std::make_shared<Model>(),-1};
     std::set<QString> names;
     for(auto &p:source.parts) names.insert(p.name);
@@ -175,7 +175,7 @@ CutResult cutSelection(const Model &source,std::span<const int> selection,CutFil
         } else {
             std::vector<QVector3D> points;
             std::map<std::array<float,3>,Id> unique;
-            auto stem=(part.name.isEmpty()?QString("Mesh"):part.name)+"_Auswahl";
+            auto stem=(part.name.isEmpty()?QString("Mesh"):part.name)+"_Selection";
             auto name=stem;
             for(int n=2;names.contains(name);++n) name=stem+QString("_%1").arg(n);
             names.insert(name);
@@ -225,7 +225,7 @@ std::shared_ptr<Model> movePart(const Model &source,int id,QVector3D delta) {
 
 std::shared_ptr<Model> transformedModel(const Model &source,const QMap<int,PartTransform> &transforms) {
     if(!transforms.isEmpty() && (transforms.firstKey()<0 || size_t(transforms.lastKey())>=source.parts.size()))
-        throw std::runtime_error("Kein Objekt gewählt.");
+        throw std::runtime_error("No object selected.");
     auto result=std::make_shared<Model>(source);
     size_t base=0;
     for(int id=0;id<int(result->parts.size());++id) {

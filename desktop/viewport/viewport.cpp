@@ -60,15 +60,15 @@ protected:
             QFont f = font(); f.setPixelSize(18); p.setFont(f);
             p.setPen(QColor("#f1f1f1"));
             for (const auto &[pos,label] : std::array<std::pair<QPoint,QString>,4>{
-                     {{QPoint(16,27),"Oben"},{QPoint(x+16,27),"Perspektive"},
-                      {QPoint(16,y+27),"Vorne"},{QPoint(x+16,y+27),"Rechts"}}})
+                     {{QPoint(16,27),"Top"},{QPoint(x+16,27),"Perspective"},
+                      {QPoint(16,y+27),"Front"},{QPoint(x+16,y+27),"Right"}}})
                 p.drawText(pos,label);
         }
         gizmos(p);
         if (tool!=EditTool::None) {
             QFont f=font(); f.setBold(true); f.setPixelSize(15); p.setFont(f);
-            const QString text=tool==EditTool::Select?"Aktiv: Auswahl":tool==EditTool::Move?"Aktiv: Bewegen":
-                tool==EditTool::Rotate?"Aktiv: Drehen":tool==EditTool::Scale?"Aktiv: Skalieren":"Aktiv: Schneiden";
+            const QString text=tool==EditTool::Select?"Active: Select":tool==EditTool::Move?"Active: Move":
+                tool==EditTool::Rotate?"Active: Rotate":tool==EditTool::Scale?"Active: Scale":"Active: Cut";
             const int w=p.fontMetrics().horizontalAdvance(text)+20;
             p.setRenderHint(QPainter::Antialiasing);
             for(int i=0;i<(quad?4:1);++i) {
@@ -83,7 +83,7 @@ protected:
                     bool add=mode==SelectionChange::Add;
                     p.setPen(QColor(add?"#91a895":"#ba9798"));
                     p.drawText(box.translated(0,box.height()+3),Qt::AlignRight|Qt::AlignTop,
-                               add?"+ Hinzufügen":"− Entfernen");
+                               add?"+ Add":"− Remove");
                 }
             }
         }
@@ -131,7 +131,7 @@ Viewport::Viewport(QWidget *parent) : QRhiWidget(parent) {
     cameras[3].yaw=90; cameras[3].pitch=0;
     for (int i : {0,2,3}) cameras[i].orthographic=true;
     overlay = new Labels(this,quad,tool,changeMode,[this](QPainter &p){paintGizmos(p);});
-    connect(this,&QRhiWidget::renderFailed,this,[this]{emit graphicsError("Grafikgerät konnte nicht gestartet werden.");});
+    connect(this,&QRhiWidget::renderFailed,this,[this]{emit graphicsError("Could not initialize the graphics device.");});
 }
 Viewport::~Viewport() { releaseResources(); }
 void Viewport::releaseResources() { gpu.reset(); upload = selectionDirty = changeDirty = hoverDirty = true; }
@@ -201,7 +201,7 @@ void Viewport::initialize(QRhiCommandBuffer *cb) {
     g->bindings->setBindings({QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(0,
         QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage,g->uniforms.get(),sizeof(Uniform))});
     if (!g->uniforms->create() || !g->background->create() || !g->bindings->create()) {
-        emit graphicsError("Grafikspeicher konnte nicht angelegt werden."); return;
+        emit graphicsError("Could not allocate graphics memory."); return;
     }
     enum class Pass { Surface, Grid, Wire, Depth, Mask, HiddenCut, VisibleCut, HiddenRim, VisibleRim };
     auto pipeline = [&](Pass pass) {
@@ -270,7 +270,7 @@ void Viewport::initialize(QRhiCommandBuffer *cb) {
     g->visibleRim=pipeline(Pass::VisibleRim);
     if (!g->surface || !g->grid || !g->wire || !g->depthOnly || !g->stencilMask ||
         !g->hiddenOutline || !g->visibleOutline || !g->hiddenRim || !g->visibleRim) {
-        emit graphicsError("Viewport-Shader konnten nicht geladen werden."); return;
+        emit graphicsError("Could not load the viewport shaders."); return;
     }
     const float triangle[]{-1,-1,3,-1,-1,3};
     auto *batch=r->nextResourceUpdateBatch();
@@ -287,7 +287,7 @@ void Viewport::render(QRhiCommandBuffer *cb) {
         if (vb>INT_MAX || ib>INT_MAX || eb>INT_MAX) {
             gpu->vertices.reset(); gpu->indices.reset(); gpu->edges.reset();
             upload=false; batch->release();
-            emit graphicsError("Modell überschreitet die Puffergröße des Viewports."); return;
+            emit graphicsError("The model exceeds the viewport buffer limit."); return;
         }
         gpu->vertices.reset(rhi()->newBuffer(QRhiBuffer::Static,QRhiBuffer::VertexBuffer,int(vb)));
         gpu->indices.reset(rhi()->newBuffer(QRhiBuffer::Immutable,QRhiBuffer::IndexBuffer,int(ib)));
@@ -295,7 +295,7 @@ void Viewport::render(QRhiCommandBuffer *cb) {
         upload=false;
         if (!gpu->vertices->create() || !gpu->indices->create() || !gpu->edges->create()) {
             gpu->vertices.reset(); gpu->indices.reset(); gpu->edges.reset(); batch->release();
-            emit graphicsError("Modell passt nicht in den Grafikspeicher."); return;
+            emit graphicsError("The model exceeds the available graphics memory."); return;
         }
         batch->uploadStaticBuffer(gpu->vertices.get(),model->vertices.data());
         batch->uploadStaticBuffer(gpu->indices.get(),model->triangles.data());
@@ -333,7 +333,7 @@ void Viewport::render(QRhiCommandBuffer *cb) {
             indices.insert(indices.end(),first,first+3);
         }
         if(!uploadBuffer(layer.indices,QRhiBuffer::IndexBuffer,indices)) {
-            emit graphicsError("Auswahl passt nicht in den Grafikspeicher."); return;
+            emit graphicsError("The selection exceeds the available graphics memory."); return;
         }
         layer.indexCount=int(indices.size());
         auto outline=topology->outline(faces);

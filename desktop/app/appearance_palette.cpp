@@ -67,7 +67,7 @@ AppearancePalette::AppearancePalette(QWidget *parent) : QFrame(parent) {
     auto *grid=new QGridLayout(contents); grid->setContentsMargins(12,9,12,10); grid->setHorizontalSpacing(12); grid->setVerticalSpacing(2);
     grid->setColumnStretch(0,1); grid->setColumnStretch(2,1);
     for (int column : {0,2}) {
-        auto *title=new QLabel(column==0?"Basisshader":"Basisbeleuchtung");
+        auto *title=new QLabel(column==0?"Surface Shaders":"Lighting");
         title->setProperty("heading",true); grid->addWidget(title,0,column);
     }
     grid->addWidget(rule(QFrame::VLine),0,1,8,1);
@@ -94,15 +94,15 @@ AppearancePalette::AppearancePalette(QWidget *parent) : QFrame(parent) {
     grid->addWidget(rule(QFrame::HLine),10,0,1,3);
     auto *footer=new QHBoxLayout;
     auto *labels=new QVBoxLayout;
-    labels->addWidget(new QLabel("Grundfarbe"));
-    auto *hint=new QLabel("Für Flächen ohne Material"); hint->setStyleSheet("font-size:14px;");
+    labels->addWidget(new QLabel("Base Color"));
+    auto *hint=new QLabel("For faces without a material"); hint->setStyleSheet("font-size:14px;");
     labels->addWidget(hint); footer->addLayout(labels); footer->addStretch();
     swatch=new QPushButton; swatch->setObjectName("baseColor");
-    swatch->setAccessibleName("Grundfarbe wählen"); swatch->setFixedSize(74,34);
+    swatch->setAccessibleName("Choose Base Color"); swatch->setFixedSize(74,34);
     footer->addWidget(swatch); grid->addLayout(footer,11,0,1,3);
     updateSwatch();
     connect(swatch,&QPushButton::clicked,this,[this]{
-        auto chosen=QColorDialog::getColor(appearance.baseColor.value_or(QColor("#bab8b3")),window(),"Grundfarbe");
+        auto chosen=QColorDialog::getColor(appearance.baseColor.value_or(QColor("#bab8b3")),window(),"Base Color");
         if(chosen.isValid()) { appearance.baseColor=chosen; updateSwatch(); emit changed(); }
     });
     hide();

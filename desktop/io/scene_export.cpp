@@ -108,7 +108,7 @@ void fixFloatBounds(QJsonObject &root, QByteArrayView geometry) {
         const qint64 count = accessor["count"].toInteger();
         const qint64 stride = view["byteStride"].toInteger(12);
         if (count < 1 || stride < 12 || offset < 0 || offset + (count-1)*stride + 12 > geometry.size())
-            throw std::runtime_error("Ungültiger glTF-Geometriepuffer.");
+            throw std::runtime_error("Invalid glTF geometry buffer.");
         QJsonArray minimum;
         for (int axis = 0; axis < 3; ++axis) {
             float low = std::numeric_limits<float>::max();
@@ -128,12 +128,12 @@ void writeGltf(QIODevice &out, const aiExportDataBlob &blob, bool binary) {
     auto root = QJsonDocument::fromJson(QByteArray::fromRawData(static_cast<const char*>(blob.data), blob.size)).object();
     auto buffers = root["buffers"].toArray();
     if (buffers.size() != 1 || !blob.next || blob.next->next)
-        throw std::runtime_error("glTF-Export erwartet einen Geometriepuffer.");
+        throw std::runtime_error("glTF export requires a geometry buffer.");
     auto buffer = buffers[0].toObject();
     auto &bin = *blob.next;
     if (buffer["uri"].toString() != QString::fromUtf8(bin.name.C_Str()) ||
         buffer["byteLength"].toInteger() != qint64(bin.size))
-        throw std::runtime_error("Unvollständiger glTF-Geometriepuffer.");
+        throw std::runtime_error("Incomplete glTF geometry buffer.");
     auto bytes = QByteArray::fromRawData(static_cast<const char*>(bin.data), qsizetype(bin.size));
     fixFloatBounds(root, bytes);
     if (binary) buffer.remove("uri");
@@ -148,7 +148,7 @@ void writeGltf(QIODevice &out, const aiExportDataBlob &blob, bool binary) {
     json.append((4 - json.size()%4)%4, ' ');
     const int padding = (4 - bytes.size()%4)%4;
     const quint64 length = 28ull + json.size() + bytes.size() + padding;
-    if (length > UINT32_MAX) throw std::runtime_error("GLB überschreitet die Formatgrenze von 4 GiB.");
+    if (length > UINT32_MAX) throw std::runtime_error("The GLB exceeds the 4 GiB format limit.");
     QDataStream stream(&out);
     stream.setByteOrder(QDataStream::LittleEndian);
     stream << quint32(0x46546c67) << quint32(2) << quint32(length);
@@ -170,7 +170,7 @@ void writeScene(const Model &model, QIODevice &out, const QString &format, std::
     Assimp::ExportProperties properties;
     properties.SetPropertyString(AI_CONFIG_EXPORT_BLOB_NAME, fbx ? "scene.fbx" : "scene.gltf");
     const auto *blob = exporter.ExportToBlob(scene.get(), id, fbx ? 0u : unsigned(aiProcess_Triangulate), &properties);
-    if (!blob || !blob->size) throw std::runtime_error(QString("Export %1 fehlgeschlagen: %2")
+    if (!blob || !blob->size) throw std::runtime_error(QString("Could not export %1: %2")
             .arg(format, QString::fromUtf8(exporter.GetErrorString())).toStdString());
     if (fbx) writeBytes(out, {static_cast<const char*>(blob->data), qsizetype(blob->size)});
     else writeGltf(out, *blob, format == "glb");

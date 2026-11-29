@@ -12,33 +12,33 @@ SelectionPanel::SelectionPanel(QWidget *parent):QFrame(parent) {
     setObjectName("selectionPanel");
     auto *body=new QVBoxLayout(this);
     body->setContentsMargins(12,10,12,12); body->setSpacing(7);
-    auto *title=new QLabel("Feineinstellungen"); title->setObjectName("selectionHeading"); body->addWidget(title);
+    auto *title=new QLabel("Selection Settings"); title->setObjectName("selectionHeading"); body->addWidget(title);
     auto row=[&](QWidget *control,const QString &label,const QString &help){
         auto *line=new QHBoxLayout; line->addWidget(control); line->addStretch();
         auto *info=new QPushButton("i"); info->setObjectName("selectionInfo"); info->setFixedSize(17,17);
-        info->setAccessibleName("Hilfe zu "+label); info->setToolTip(help);
+        info->setAccessibleName("Help for "+label); info->setToolTip(help);
         connect(info,&QPushButton::clicked,this,[info,help]{
             QToolTip::showText(info->mapToGlobal(QPoint(info->width(),0)),help,info);
         });
         line->addWidget(info); body->addLayout(line);
     };
     SelectionOptions defaults;
-    mode=new QComboBox; mode->setObjectName("detectionMode"); mode->setAccessibleName("Erkennungsmodus");
-    auto *caption=new QLabel("Erkennungsmodus"); caption->setBuddy(mode);
-    row(caption,"Erkennungsmodus","Automatisch nutzt Modellgrenzen, Engstellen und Platten. Mesh-Insel folgt verbundenen Flächen. Platten und Kanten bevorzugt flächige Bauteile. Engstellen sucht schmale Übergänge. Konkave Nähte sucht eine Grenze entlang eingezogener Falten.");
-    mode->addItems({"Automatisch","Mesh-Insel","Platten und Kanten","Engstellen","Konkave Nähte"});
+    mode=new QComboBox; mode->setObjectName("detectionMode"); mode->setAccessibleName("Detection Mode");
+    auto *caption=new QLabel("Detection Mode"); caption->setBuddy(mode);
+    row(caption,"Detection Mode","Automatic uses object boundaries, narrow connections and plates. Mesh Island follows connected faces. Plates and Edges favors flat parts. Narrow Connections looks for constrictions. Concave Seams follows inward folds.");
+    mode->addItems({"Automatic","Mesh Island","Plates and Edges","Narrow Connections","Concave Seams"});
     body->addWidget(mode);
-    join=new IndicatorCheckBox("Inseln verbinden"); join->setChecked(defaults.joinIslands);
-    row(join,join->text(),"Beim Hochscrollen kann die Auswahl auf passende benachbarte Mesh-Inseln übergehen.");
+    join=new IndicatorCheckBox("Join Islands"); join->setChecked(defaults.joinIslands);
+    row(join,join->text(),"Scroll up to extend the selection to nearby matching mesh islands.");
     auto slider=[&](QString label,QString help,int value){
         auto *caption=new QLabel(label);
         auto *s=new QSlider(Qt::Horizontal); s->setAccessibleName(label); s->setRange(0,100); s->setValue(value);
         caption->setBuddy(s); row(caption,label,help);
         body->addWidget(s); connect(s,&QSlider::valueChanged,this,&SelectionPanel::changed); return s;
     };
-    gap=slider("Inselabstand","Größere Werte erlauben größere Lücken zwischen Teilen.",defaults.gap);
-    edges=slider("Kantenschutz","Höhere Werte begrenzen die Auswahl an Kanten und halten sie näher an der Oberfläche einer Platte.",defaults.edgeProtection);
-    auto *reset=new QPushButton("Standardwerte"); reset->setObjectName("selectionReset");
+    gap=slider("Island Gap","Higher values allow wider gaps between parts.",defaults.gap);
+    edges=slider("Edge Protection","Higher values stop selection growth at sharp edges and keep it closer to a plate's surface.",defaults.edgeProtection);
+    auto *reset=new QPushButton("Restore Defaults"); reset->setObjectName("selectionReset");
     body->addSpacing(3); body->addWidget(reset,0,Qt::AlignLeft);
     auto sync=[this]{
         join->setEnabled(mode->currentIndex()!=int(DetectionMode::Island));

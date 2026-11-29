@@ -19,7 +19,7 @@
 namespace sc {
 ExportDialog::ExportDialog(const QString &source,const Model &model,bool hasSelection,const QIcon &folderIcon,QWidget *parent,bool collectionOnly)
     : QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint),source(source),model(model) {
-    setObjectName("exportDialog"); setWindowTitle(collectionOnly ? "Collection exportieren" : "Modell exportieren");
+    setObjectName("exportDialog"); setWindowTitle(collectionOnly ? "Export Collection" : "Export Model");
     setAttribute(Qt::WA_StyledBackground);
     auto *body=new QVBoxLayout(this);
     body->setContentsMargins(14,6,14,12); body->setSpacing(10);
@@ -27,7 +27,7 @@ ExportDialog::ExportDialog(const QString &source,const Model &model,bool hasSele
     auto *title=new QLabel(windowTitle()); title->setObjectName("dialogTitle");
     header->addWidget(title); header->addStretch();
     auto *close=new QPushButton(QString::fromUtf8("×"));
-    close->setObjectName("dismiss"); close->setAccessibleName("Schließen"); close->setFixedSize(28,26); close->setAutoDefault(false);
+    close->setObjectName("dismiss"); close->setAccessibleName("Close"); close->setFixedSize(28,26); close->setAutoDefault(false);
     header->addWidget(close); connect(close,&QPushButton::clicked,this,&QDialog::reject);
     body->addLayout(header);
     auto divider=[&] {
@@ -35,10 +35,10 @@ ExportDialog::ExportDialog(const QString &source,const Model &model,bool hasSele
         body->addWidget(line);
     };
     divider();
-    auto *scopes=new QGroupBox("Umfang");
+    auto *scopes=new QGroupBox("Scope");
     auto *choices=new QVBoxLayout(scopes);
-    for(auto [scope,label]:{std::pair{ExportScope::Model,"Gesamtes Modell"},
-                            std::pair{ExportScope::Selection,"Aktuelle Auswahl"},
+    for(auto [scope,label]:{std::pair{ExportScope::Model,"Entire Model"},
+                            std::pair{ExportScope::Selection,"Current Selection"},
                             std::pair{ExportScope::Collection,"Single Collection"}}) {
         auto *option=new QRadioButton(label);
         option->setChecked(scope==ExportScope::Model);
@@ -46,7 +46,7 @@ ExportDialog::ExportDialog(const QString &source,const Model &model,bool hasSele
         choices->addWidget(option);
         connect(option,&QRadioButton::toggled,this,[this,scope](bool on){if(on) setScope(scope);});
     }
-    auto *hint=new QLabel("Eine Datei pro Objekt");
+    auto *hint=new QLabel("One file per object");
     hint->setObjectName("collectionHint");
     choices->addWidget(hint);
     body->addWidget(scopes); scopes->setVisible(!collectionOnly);
@@ -65,16 +65,16 @@ ExportDialog::ExportDialog(const QString &source,const Model &model,bool hasSele
                                            : QFileInfo(source).absolutePath();
     folder=new QLineEdit(QDir::toNativeSeparators(QDir(initial).exists()?initial:QDir::homePath()));
     folder->setObjectName("exportFolder");
-    auto *browse=new QPushButton(folderIcon,QString()); browse->setAccessibleName("Zielordner wählen");
+    auto *browse=new QPushButton(folderIcon,QString()); browse->setAccessibleName("Choose Destination Folder");
     browse->setFixedSize(38,30); browse->setAutoDefault(false);
     connect(browse,&QPushButton::clicked,this,[this]{
-        auto dir=QFileDialog::getExistingDirectory(this,"Zielordner wählen",folder->text());
+        auto dir=QFileDialog::getExistingDirectory(this,"Choose Destination Folder",folder->text());
         if(!dir.isEmpty()) folder->setText(QDir::toNativeSeparators(dir));
     });
     auto *location=new QHBoxLayout; location->addWidget(folder); location->addWidget(browse);
-    fields->addRow("Format",formats); fields->addRow("Dateiname",name); fields->addRow("Zielordner",location);
+    fields->addRow("Format",formats); fields->addRow("File Name",name); fields->addRow("Destination Folder",location);
     body->addSpacing(3); body->addLayout(fields);
-    previewTitle=new QLabel("Dateivorschau");
+    previewTitle=new QLabel("File Preview");
     preview=new QListWidget;
     preview->setObjectName("exportPreview");
     preview->setSelectionMode(QAbstractItemView::NoSelection);
@@ -83,8 +83,8 @@ ExportDialog::ExportDialog(const QString &source,const Model &model,bool hasSele
     previewTitle->hide(); preview->hide();
     body->addSpacing(4); divider();
     auto *buttons=new QHBoxLayout; buttons->addStretch();
-    auto *cancel=new QPushButton("Abbrechen"); cancel->setAutoDefault(false);
-    auto *save=new QPushButton("Exportieren"); save->setObjectName("confirmExport"); save->setDefault(true);
+    auto *cancel=new QPushButton("Cancel"); cancel->setAutoDefault(false);
+    auto *save=new QPushButton("Export"); save->setObjectName("confirmExport"); save->setDefault(true);
     buttons->addWidget(cancel); buttons->addWidget(save); body->addLayout(buttons);
     connect(cancel,&QPushButton::clicked,this,&QDialog::reject);
     connect(save,&QPushButton::clicked,this,&ExportDialog::accept);
@@ -117,7 +117,7 @@ QString ExportDialog::suffix() const { return formats->currentData().toString();
 void ExportDialog::setScope(ExportScope scope) {
     const auto stem=QFileInfo(source).completeBaseName();
     auto defaultName=[&](ExportScope mode) {
-        return stem+(mode==ExportScope::Selection?".Auswahl.":".")+suffix();
+        return stem+(mode==ExportScope::Selection?".Selection.":".")+suffix();
     };
     if(name->text()==defaultName(currentScope)) name->setText(defaultName(scope));
     currentScope=scope;
@@ -150,22 +150,22 @@ void ExportDialog::accept() {
     const auto dir=QDir::fromNativeSeparators(folder->text().trimmed());
     if(currentScope==ExportScope::Collection) {
         if(!QDir::isAbsolutePath(dir) || !QFileInfo(dir).isDir()) {
-            QMessageBox::warning(this,windowTitle(),"Bitte einen vorhandenen Zielordner angeben."); return;
+            QMessageBox::warning(this,windowTitle(),"Choose an existing destination folder."); return;
         }
         path=dir; QDialog::accept(); return;
     }
     if(file.isEmpty() || file=="." || file==".." || QFileInfo(file).fileName()!=file ||
        QDir::isAbsolutePath(file) || !QDir::isAbsolutePath(dir) || !QFileInfo(dir).isDir()) {
-        QMessageBox::warning(this,windowTitle(),"Bitte einen Dateinamen und einen vorhandenen Zielordner angeben.");
+        QMessageBox::warning(this,windowTitle(),"Enter a file name and choose an existing destination folder.");
         return;
     }
     name->setText(file); applySuffix();
     const auto target=QDir(dir).filePath(name->text());
     if(QFileInfo(target).isDir()) {
-        QMessageBox::warning(this,windowTitle(),"Der Dateiname bezeichnet einen Ordner."); return;
+        QMessageBox::warning(this,windowTitle(),"The file name refers to a folder."); return;
     }
     if(QFileInfo::exists(target) && QMessageBox::question(this,windowTitle(),
-            QString("Vorhandene Datei „%1“ ersetzen?").arg(name->text()),
+            QString("Replace the existing file “%1”?").arg(name->text()),
             QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes) return;
     path=target; QDialog::accept();
 }

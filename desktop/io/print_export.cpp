@@ -51,7 +51,7 @@ void writePly(const Model &model, QIODevice &out, std::optional<QColor> base) {
         }
         offset += quint32(part.positions.size());
     }
-    if (stream.status() != QDataStream::Ok) throw std::runtime_error("PLY konnte nicht geschrieben werden.");
+    if (stream.status() != QDataStream::Ok) throw std::runtime_error("Could not write the PLY file.");
 }
 
 namespace {
@@ -91,7 +91,7 @@ void write3mf(const Model &model, QIODevice &out, std::optional<QColor> base) {
     xml.writeStartElement("model");
     xml.writeDefaultNamespace("http://schemas.microsoft.com/3dmanufacturing/core/2015/02");
     xml.writeAttribute("unit","millimeter");
-    xml.writeAttribute("xml:lang","de-DE");
+    xml.writeAttribute("xml:lang","en-US");
     xml.writeStartElement("resources");
     QList<QColor> colors;
     for (const auto &part : model.parts) {
@@ -127,7 +127,7 @@ void write3mf(const Model &model, QIODevice &out, std::optional<QColor> base) {
         xml.writeEmptyElement("item"); xml.writeAttribute("objectid",QString::number(i+2));
     }
     xml.writeEndDocument();
-    if (xml.hasError()) throw std::runtime_error("Fehler beim Erstellen des 3MF-Modells.");
+    if (xml.hasError()) throw std::runtime_error("Could not create the 3MF model.");
     QBuffer packed;
     packed.open(QIODevice::WriteOnly);
     QZipWriter zip(&packed);
@@ -138,6 +138,6 @@ void write3mf(const Model &model, QIODevice &out, std::optional<QColor> base) {
     zip.addFile("3D/3dmodel.model", document);
     zip.close();
     if (zip.status() != QZipWriter::NoError || out.write(packed.data()) != packed.size())
-        throw std::runtime_error("3MF-Paket konnte nicht geschrieben werden.");
+        throw std::runtime_error("Could not write the 3MF package.");
 }
 }

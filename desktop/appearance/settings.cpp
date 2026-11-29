@@ -20,11 +20,11 @@ float max(float a,float b) { return std::max(a,b); }
 #include "shading.inc"
 }
 QString label(Finish value) {
-    static constexpr std::array names{"Aus","Ton","Kunststoff","Metall","Porzellan","Gummi","Hologram"};
+    static constexpr std::array names{"Off","Clay","Plastic","Metal","Porcelain","Rubber","Hologram"};
     return QString::fromUtf8(names.at(size_t(value)));
 }
 QString label(Light value) {
-    static constexpr std::array names{"Aus","Studio","Weiches Licht","Seitenlicht","Gegenlicht","Tageslicht"};
+    static constexpr std::array names{"Off","Studio","Soft Light","Side Light","Backlight","Daylight"};
     return QString::fromUtf8(names.at(size_t(value)));
 }
 QImage preview(Finish finish,Light light,bool wireframe) {

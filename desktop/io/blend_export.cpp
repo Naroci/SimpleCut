@@ -26,15 +26,15 @@ QString blenderExecutable() {
         if (QFileInfo(exe).isExecutable()) return exe;
     }
 #endif
-    throw std::runtime_error("BLEND-Dateien benötigen Blender ab 4.2. Blender installieren oder SIMPLECUT_BLENDER auf die Programmdatei setzen.");
+    throw std::runtime_error("BLEND files require Blender 4.2 or later. Install Blender or set SIMPLECUT_BLENDER to its executable path.");
 }
 void runBlender(const QString &executable,const QStringList &args) {
     QProcess process;
     process.setProcessChannelMode(QProcess::MergedChannels);
     process.start(executable,args,QIODevice::ReadOnly);
-    if (!process.waitForStarted()) throw std::runtime_error(("Blender konnte nicht starten: " + process.errorString()).toStdString());
+    if (!process.waitForStarted()) throw std::runtime_error(("Could not start Blender: " + process.errorString()).toStdString());
     if (!process.waitForFinished(-1) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
-        throw std::runtime_error(("Blender-Konvertierung fehlgeschlagen. " + QString::fromUtf8(process.readAll().right(2000))).toStdString());
+        throw std::runtime_error(("Blender conversion failed. " + QString::fromUtf8(process.readAll().right(2000))).toStdString());
 }
 }
 
@@ -58,7 +58,7 @@ bpy.context.view_layer.update()
 status = bpy.ops.export_scene.gltf(filepath=dst, export_format='GLB', use_active_scene=True,
     export_animations=False, export_apply=True, export_skins=False, export_cameras=False, export_lights=False)
 if 'FINISHED' not in status:
-    raise RuntimeError('Die Blender-Szene konnte nicht gelesen werden.')
+    raise RuntimeError('Could not read the Blender scene.')
 )PY");
     runBlender(blenderExecutable(),{"--background","--factory-startup","--disable-autoexec","--python-exit-code","1",
                                    "--python-expr",script,"--",QFileInfo(path).absoluteFilePath(),glb});
@@ -98,10 +98,10 @@ if 'FINISHED' not in bpy.ops.wm.save_as_mainfile(filepath=dst, compress=True):
     runBlender(executable,{"--background","--factory-startup","--disable-autoexec","--python-exit-code","1",
                            "--python-expr",script,"--",obj,blend});
     QFile file(blend);
-    if (!file.open(QIODevice::ReadOnly) || file.size() == 0) throw std::runtime_error("Blender hat keine Szene geschrieben.");
+    if (!file.open(QIODevice::ReadOnly) || file.size() == 0) throw std::runtime_error("Blender did not write a scene.");
     while (!file.atEnd()) {
         auto block = file.read(1024 * 1024);
-        if (block.isEmpty() || out.write(block) != block.size()) throw std::runtime_error("BLEND-Datei konnte nicht kopiert werden.");
+        if (block.isEmpty() || out.write(block) != block.size()) throw std::runtime_error("Could not copy the BLEND file.");
     }
 }
 }
