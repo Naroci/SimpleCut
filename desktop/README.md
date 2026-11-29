@@ -36,7 +36,7 @@ blender --disable-autoexec --python desktop/tools/blender_navigation.py -- deskt
 
 Hold **Shift** or **Ctrl + Shift** to preview an addition or removal with a white outline. Scroll to adjust its extent, then click with the keys held to apply it. Release the keys before clicking to discard the preview. Separate mesh islands can belong to the same selection. On macOS use the physical Control (⌃) key for these edits.
 
-Open the sliders under **Select** for **Selection Settings**. **Join Islands** extends growth across nearby components. **Island Gap** sets the tolerated gap relative to the size of the hit part. **Edge Protection** limits growth across sharp folds. Each setting has an information button.
+Open the sliders under **Select** for **Selection Settings**. **Join Islands** extends growth across nearby components. **Island Gap** sets the tolerated gap relative to the size of the hit part. **Edge Protection** limits growth across sharp folds. Hover over a detection tile or a comparison image to see its tooltip. The **Join Islands** example shows how two disconnected surfaces can belong to one selection. [Selection Settings](../docs/bilder/selection-settings.png)
 
 | Detection Mode | How it finds a boundary |
 | --- | --- |
@@ -76,7 +76,7 @@ SimpleCut imports static meshes, evaluates scene instances and their world trans
 | FBX | Writes a binary scene with static meshes, object boundaries and diffuse material colors. |
 | BLEND | Reads the active scene and writes editable meshes and materials using Blender 4.2 or later. Set `SIMPLECUT_BLENDER` to override discovery via PATH or the Windows and macOS installation folders. |
 
-Choose **Export** for the entire model, current confirmed selection or **Single Collection**. **Export Collection** opens the format, destination and file preview directly. Collection files follow `SourceName.ObjectName.extension` and retain each object's edited placement. The format determines the extension, unit conversion and target axes.
+Choose **Export** for the entire model, current confirmed selection or **Collection**. **Export Collection** opens the format, destination and file preview directly. Collection files follow `SourceName.ObjectName.extension` and retain each object's edited placement. The format determines the extension, unit conversion and target axes.
 
 The sphere button offers Clay, Plastic, Metal, Porcelain, Rubber and Hologram shaders and five light setups. Either group can be turned **Off**. Preview spheres share the GPU shading function. **Wireframe** shows source polygon edges. The base color resets on opening a model. Existing materials take priority. Viewport lighting, shaders and wireframe affect the preview only.
 

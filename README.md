@@ -58,7 +58,7 @@ The plane classifies whole triangles by their centers, including hidden faces an
 ## Other desktop tools
 
 - **Navigation and Quad View.** Drag with the middle mouse button to orbit the free camera. Hold **Shift** and middle-drag to pan. The wheel zooms outside part selection. Click **Quad View** or press **Ctrl + Alt + Q** for four views. Object edits appear in every pane. [Navigation bindings and profile](desktop/README.md#controls)
-- **Selection Settings.** Click the sliders under **Select**. Start with **Automatic**. Try **Plates and Edges** for armor, **Narrow Connections** for a neck, **Mesh Island** for a disconnected part and **Concave Seams** for inward folds. **Join Islands** and **Island Gap** help when the helmet and head occupy separate mesh islands. On the example helmet shell, one scroll step grows the proposed selection to the neck.
+- **Selection Settings.** Click the sliders under **Select**. Start with **Automatic**. Try **Plates and Edges** for armor, **Narrow Connections** for a neck, **Mesh Island** for a disconnected part and **Concave Seams** for inward folds. **Join Islands** and **Island Gap** help when the helmet and head occupy separate mesh islands. On the example helmet shell, one scroll step grows the proposed selection to the neck. Hover over a tile or comparison image for its explanation. [Illustrated selection settings](docs/bilder/selection-settings.png)
 - **Rotate and Scale.** Drag a colored ring to rotate around the object's center. Drag a square handle to scale along one world axis, or the white center handle to scale uniformly. All three transform tools use the same axis colors and work in the orthographic panes. [Move](docs/bilder/bewegen-quad.png) · [Rotate](docs/bilder/drehen-quad.png) · [Scale](docs/bilder/skalieren-quad.png)
 - **Objects and Properties.** Scroll the object list with the wheel. Expand **Properties** below the viewport to see the name, position, dimensions, rotation, vertex and triangle counts, material and source file. SimpleCut treats one unit in a unitless STL, OBJ or PLY file as one millimeter. [Example properties](docs/bilder/eigenschaften.png)
 - **Shaders, lighting and color.** The sphere button beside **Single** opens the appearance palette. Its previews show six surface shaders, including **Hologram**, and five lighting setups. Each group can be switched off independently. **Wireframe** shows polygon edges. **Base Color** colors faces without a material. [Appearance palette](docs/bilder/palette.png)
@@ -69,7 +69,9 @@ The plane classifies whole triangles by their centers, including hidden faces an
 | --- | --- |
 | Body and plate together | Choose **Export → Entire Model**, then set the format, file name and destination folder. |
 | Just the plate or selected faces | Click the object or confirm a face selection. Choose **Export → Current Selection**. You can export a face selection before separating it. |
-| One file for each object | Click **Export Collection**, choose the format and destination folder, check the file preview and export. The same option is called **Single Collection** in the regular export dialog. |
+| One file for each object | Click **Export Collection**, choose the format and destination folder, check the file preview and export. In the regular export dialog, choose the **Collection** tile. |
+
+![Export scope tiles for Entire Model, Current Selection and Collection](docs/bilder/export-scope.png)
 
 A collection keeps the objects' edited positions and names each file `SourceName.ObjectName.extension`. For example, exporting the objects `Shield` and `Helmet` from `Model.v2.obj` produces the two STL files shown below.
 
