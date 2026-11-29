@@ -137,6 +137,7 @@ Viewport::~Viewport() { releaseResources(); }
 void Viewport::releaseResources() { gpu.reset(); upload = selectionDirty = changeDirty = hoverDirty = true; }
 void Viewport::setModel(std::shared_ptr<const Model> next,std::shared_ptr<const MeshSelection> index,bool preserveView) {
     transition.stop();
+    clearPlane();
     const auto oldCenter=center; const float oldScale=scale;
     model = std::move(next); topology=std::move(index);
     committed=false; wholeObjectSelection=false; edit={}; clearHover(); selectionDirty=true;
@@ -344,7 +345,8 @@ void Viewport::render(QRhiCommandBuffer *cb) {
     };
     if(selectionDirty) {
         selectionDirty=false;
-        if((transformsObject(tool) || objectFocused) && object>=0) uploadHighlight(gpu->selection,objectFaces);
+        if(plane) uploadHighlight(gpu->selection,planeFaces);
+        else if((transformsObject(tool) || objectFocused) && object>=0) uploadHighlight(gpu->selection,objectFaces);
         else if(selecting || tool==EditTool::Cut) uploadHighlight(gpu->selection,(committed || showingEdit) ? edit.faces : checkedPreview);
         else uploadHighlight(gpu->selection,{});
     }
@@ -353,7 +355,7 @@ void Viewport::render(QRhiCommandBuffer *cb) {
         changeDirty=false;
         uploadHighlight(gpu->change,changeFaces);
     }
-    const float phase=committed ? float(dashClock.elapsed()%650)/650.f : 0.f;
+    const float phase=committed && !plane ? float(dashClock.elapsed()%650)/650.f : 0.f;
     const auto px=renderTarget()->pixelSize();
     for (int i=0;i<4;++i) {
         if (!quad && i!=1) continue;
@@ -399,7 +401,7 @@ void Viewport::render(QRhiCommandBuffer *cb) {
             }
             std::memcpy(highlight.mvp,normalizedMvp.constData(),sizeof(highlight.mvp));
             highlight.appearance={float(pane.width()),float(pane.height()),float(devicePixelRatioF()),
-                                  (committed || objectFocused) && !editing && group!=28 ? 1.f : 0.f};
+                                  !plane && (committed || objectFocused) && !editing && group!=28 ? 1.f : 0.f};
             float rasterY=rhi()->isYUpInFramebuffer()==rhi()->isYUpInNDC() ? 1.f : -1.f;
             highlight.fallback={group==28 ? 2.f : (editing ? 1.f : 0.f),editing ? 0.f : phase,rasterY,0};
             write(group+4);
@@ -469,8 +471,8 @@ void Viewport::render(QRhiCommandBuffer *cb) {
         drawHighlight(gpu->hover,28,3);
     }
     cb->endPass();
-    if(transformsObject(tool)) overlay->update();
-    if((committed || objectFocused) && tool!=EditTool::None && isVisible() && !dashFrame.isActive()) dashFrame.start();
+    if(transformsObject(tool) || plane) overlay->update();
+    if(!plane && (committed || objectFocused) && tool!=EditTool::None && isVisible() && !dashFrame.isActive()) dashFrame.start();
 }
 void Viewport::axis(int pane,float yaw,float pitch) {
     cameras[pane].yaw=yaw; cameras[pane].pitch=pitch; cameras[pane].roll=0;
@@ -550,7 +552,7 @@ void Viewport::clearHover() {
     selectionDirty=true; update();
 }
 void Viewport::setTool(EditTool value) {
-    cancelTransform(); tool=value; selecting=value==EditTool::Select;
+    clearPlane(); cancelTransform(); tool=value; selecting=value==EditTool::Select;
     objectFocused=transformsObject(tool) && object>=0;
     clearHover(); overlay->update(); setFocus();
 }
@@ -615,7 +617,7 @@ SelectionBookmark Viewport::selectionBookmark() const {
 }
 
 void Viewport::restoreSelection(const SelectionBookmark &state) {
-    cancelTransform();
+    clearPlane(); cancelTransform();
     clearHover();
     if(state.whole) { selectObject(state.object); return; }
     activateObject(state.object,transformsObject(tool));
@@ -638,7 +640,7 @@ void Viewport::restoreSelection(const SelectionBookmark &state) {
 }
 void Viewport::selectObject(int id) {
     if(!model || id<0 || size_t(id)>=model->parts.size()) return;
-    clearHover(); activateObject(id,true);
+    clearPlane(); clearHover(); activateObject(id,true);
     edit={}; edit.faces=objectFaces; edit.region.faces=objectFaces;
     edit.count=edit.region.suggested=int(objectFaces.size()); edit.region.buildStops();
     if (objectFaces.empty()) {committed=false; return;}
@@ -650,6 +652,7 @@ void Viewport::hoverObject(int id) {
     listHover=id; listFaces=facesOf(id); hoverDirty=true; update();
 }
 void Viewport::paintGizmos(QPainter &p) const {
+    if(selecting && lineSelection) paintPlane(p);
     if(!transformsObject(tool) || object<0) return;
     for(int i=0;i<4;++i) if(quad || i==1) {
         QRect pane=paneRect(i,size()); p.save(); p.setClipRect(pane);
@@ -790,7 +793,7 @@ void Viewport::prepareClickOrScroll(QPointF pos) {
 }
 
 void Viewport::hover(QPointF pos) {
-    if(!selecting || !topology || committed) return;
+    if(!selecting || !topology || committed || lineSelection) return;
     int face=hitAt(pos);
     if(!edit.excluded.empty() && (edit.excluded.contains(face) ||
             std::binary_search(edit.faces.begin(),edit.faces.end(),face))) {
@@ -809,7 +812,9 @@ void Viewport::hover(QPointF pos) {
     scrollRemainder=0; selectionDirty=true; update();
 }
 void Viewport::mousePressEvent(QMouseEvent *e) {
-    if(drag==Drag::Transform) {e->accept(); return;}
+    if(drag==Drag::Transform || drag==Drag::DrawLine || drag==Drag::MovePlane || drag==Drag::RotatePlane) {
+        e->accept(); return;
+    }
     setFocus(); transition.stop();
     active=dragPane=paneAt(e->position()); previous=dragStart=e->position();
     dragOrigin=cameras[active]; dragButton=e->button();
@@ -818,6 +823,12 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
         if(moveAxis>=0) drag=Drag::Transform;
         else { int id=partAtFace(hitAt(e->position())); if(id>=0) selectObject(id); else { edit={};committed=false;activateObject(-1,false); emit selectionCommitted(); } }
         e->accept(); return;
+    }
+    if(selecting && lineSelection && topology && dragButton==Qt::LeftButton &&
+       (plane || e->modifiers()==Qt::NoModifier)) {
+        if(!plane) { drag=Drag::DrawLine; clearChange(); }
+        else if(!beginPlaneEdit(e->position())) { updatePlaneSide(e->position()); commitHalf(); }
+        overlay->update(); e->accept(); return;
     }
     auto mode=changeFor(e->modifiers());
     if(selecting && committed && dragButton==Qt::LeftButton && mode!=SelectionChange::None) {
@@ -841,6 +852,12 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
     else if (!navigation.lookup(event,e->modifiers(),"NORTH").op.isEmpty()) drag=Drag::Axis;
 }
 void Viewport::mouseReleaseEvent(QMouseEvent *e) {
+    if(e->button()==Qt::LeftButton && drag==Drag::DrawLine) {
+        finishLine(e->position()); drag=Drag::None; overlay->update(); e->accept(); return;
+    }
+    if(e->button()==Qt::LeftButton && (drag==Drag::MovePlane || drag==Drag::RotatePlane)) {
+        updatePlaneDrag(e->position()); drag=Drag::None; overlay->update(); e->accept(); return;
+    }
     if(drag==Drag::Transform && e->button()==Qt::LeftButton) {
         updateTransform(e->position());
         drag=Drag::None; moveAxis=-1;
@@ -884,6 +901,9 @@ void Viewport::updateTransform(QPointF pos) {
 void Viewport::mouseMoveEvent(QMouseEvent *e) {
     QPointF pos=e->position(), delta=pos-previous;
     previous=pos;
+    if(drag==Drag::DrawLine) {overlay->update(); return;}
+    if(drag==Drag::MovePlane || drag==Drag::RotatePlane) {updatePlaneDrag(pos); return;}
+    if(plane && drag==Drag::None) {updatePlaneSide(pos); return;}
     if(drag==Drag::Transform) {updateTransform(pos); return;}
     if (drag==Drag::None) {
         active=paneAt(pos);
@@ -920,12 +940,12 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     syncSides(dragPane); update();
 }
 void Viewport::wheelEvent(QWheelEvent *e) {
-    if(drag==Drag::Transform) {e->accept(); return;}
+    if(drag==Drag::Transform || drag==Drag::MovePlane || drag==Drag::RotatePlane || drag==Drag::DrawLine) {e->accept(); return;}
     transition.stop();
     active=paneAt(e->position());
     const float steps=e->pixelDelta().y() ? e->pixelDelta().y()/48.f : e->angleDelta().y()/120.f;
     auto mode=changeFor(e->modifiers());
-    if(selecting && committed && mode!=SelectionChange::None) {
+    if(selecting && !plane && committed && mode!=SelectionChange::None) {
         previewChange(e->position(),mode);
         if(changeCount>0) {
             changeScroll+=steps;
@@ -940,7 +960,7 @@ void Viewport::wheelEvent(QWheelEvent *e) {
         }
         e->accept(); return;
     }
-    if(selecting && e->modifiers()==Qt::NoModifier) {
+    if(selecting && !lineSelection && e->modifiers()==Qt::NoModifier) {
         objectFocused=false;
         prepareClickOrScroll(e->position());
         if(hovered>=0) {
@@ -985,6 +1005,8 @@ void Viewport::wheelEvent(QWheelEvent *e) {
     e->accept(); syncSides(active); update();
 }
 bool Viewport::event(QEvent *e) {
+    if(e->type()==QEvent::FocusOut && (drag==Drag::DrawLine || drag==Drag::MovePlane || drag==Drag::RotatePlane))
+        clearPlane();
     if(e->type()==QEvent::FocusOut && drag==Drag::Transform) cancelTransform();
     if(e->type()==QEvent::Leave || e->type()==QEvent::FocusOut) clearHover();
     if (e->type()==QEvent::NativeGesture) {
@@ -1007,7 +1029,7 @@ bool Viewport::event(QEvent *e) {
     return QRhiWidget::event(e);
 }
 bool Viewport::handleModifierKey(QKeyEvent *e,bool pressed) {
-    if(!selecting || !committed || drag!=Drag::None) return false;
+    if(!selecting || plane || !committed || drag!=Drag::None) return false;
     Qt::KeyboardModifier bit=Qt::NoModifier;
     if(e->key()==Qt::Key_Shift) bit=Qt::ShiftModifier;
     else if(e->key()==physicalCtrlKey) bit=physicalCtrl;
@@ -1020,6 +1042,9 @@ bool Viewport::handleModifierKey(QKeyEvent *e,bool pressed) {
     e->accept(); return true;
 }
 void Viewport::keyPressEvent(QKeyEvent *e) {
+    if(e->key()==Qt::Key_Escape && (plane || drag==Drag::DrawLine)) {
+        clearPlane(); e->accept(); return;
+    }
     if(e->key()==Qt::Key_Escape && drag==Drag::Transform) {cancelTransform(); e->accept(); return;}
     if(handleModifierKey(e,true)) return;
     if(e->key()==Qt::Key_Escape && drag!=Drag::None) {

@@ -5,7 +5,7 @@
 #include <QtMath>
 
 namespace sc {
-MoveGizmo::MoveGizmo(const Camera &camera,QRect pane,QVector3D pivot,float modelScale,HandleShape shape) : shape(shape) {
+MoveGizmo::MoveGizmo(const Camera &camera,QRect pane,QVector3D pivot,float modelScale,HandleShape shape,float sizeFactor) : shape(shape) {
     if(pane.isEmpty()) return;
     float aspect=float(pane.width())/pane.height();
     auto matrix=camera.projection(aspect)*camera.view();
@@ -17,12 +17,17 @@ MoveGizmo::MoveGizmo(const Camera &camera,QRect pane,QVector3D pivot,float model
     };
     origin=screen(pivot);
     float distance=camera.distance-QVector3D::dotProduct(pivot-camera.target,camera.backward());
-    radiusPixels=std::clamp(std::min(pane.width(),pane.height())*.17f,34.f,82.f);
+    radiusPixels=std::clamp(std::min(pane.width(),pane.height())*.17f,34.f,82.f)*sizeFactor;
     float length=2*radiusPixels*Camera::tangent(aspect)*(camera.orthographic?camera.distance:distance)/pane.height();
     unit=length/modelScale;
     for(int a=0;a<3;++a) {
         auto v=pivot; v[a]+=length; tips[a]=screen(v);
         tipWeight[a]=(matrix*QVector4D(v,1)).w()/pivotWeight;
+        if(shape==HandleShape::PlaneArrow && QLineF(origin,tips[a]).length()<7) {
+            // Offset the depth handle so it does not occlude the view-plane grip.
+            depthHandle=a;
+            tips[a]=origin+QPointF(-17,17);
+        }
         if(shape==HandleShape::Block && QLineF(origin,tips[a]).length()<8)
             tips[a]=origin+QPointF(-12,12); // Leave the uniform grip accessible in axis views.
         if(shape!=HandleShape::Ring) continue;
@@ -110,7 +115,7 @@ int MoveGizmo::hit(QPointF pos) const {
 }
 float MoveGizmo::displacement(int a,QPointF drag) const {
     auto v=tips[a]-origin; double sq=QPointF::dotProduct(v,v);
-    return float(sq<49 ? -drag.y()/70 : QPointF::dotProduct(v,drag)/sq)*unit;
+    return float(a==depthHandle || sq<49 ? -drag.y()/70 : QPointF::dotProduct(v,drag)/sq)*unit;
 }
 void MoveGizmo::draw(QPainter &p) const {
     if(unit<=0) return;

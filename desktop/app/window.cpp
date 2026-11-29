@@ -6,6 +6,7 @@
 #include "selection_panel.h"
 #include "export_dialog.h"
 #include <QToolButton>
+#include <QComboBox>
 #include <QListWidget>
 #include "cut_fill_picker.h"
 #include <QSignalBlocker>
@@ -260,10 +261,40 @@ Window::Window() {
     connect(rotate,&QToolButton::toggled,this,[=](bool on){toggleTool(rotate,EditTool::Rotate,on);});
     connect(scaleTool,&QToolButton::toggled,this,[=](bool on){toggleTool(scaleTool,EditTool::Scale,on);});
     auto *fine=new SelectionPanel(viewport);
-    connect(select,&QToolButton::toggled,adjust,&QWidget::setVisible);
-    connect(select,&QToolButton::toggled,this,[adjust](bool on){if(!on) adjust->setChecked(false);});
-    connect(adjust,&QToolButton::toggled,this,[this,adjust,fine](bool on){
-        fine->move(0,adjust->mapToGlobal(QPoint()).y()-viewport->mapToGlobal(QPoint()).y());
+    auto *methodPanel=new QFrame(viewport);
+    methodPanel->setObjectName("methodPanel");
+    auto *methodLayout=new QVBoxLayout(methodPanel);
+    methodLayout->setContentsMargins(10,8,10,9); methodLayout->setSpacing(4);
+    auto *method=new QComboBox; method->setObjectName("selectionMethod");
+    auto *methodLabel=new QLabel("Selection Method"); methodLabel->setBuddy(method);
+    method->addItems({"Part","Line Half"});
+    method->setToolTip("Part detects a region under the pointer. For Line Half, choose an object, then drag a line across it to place the selection plane. Esc cancels the preview.");
+    methodLayout->addWidget(methodLabel); methodLayout->addWidget(method);
+    auto *snap=new QComboBox; snap->setObjectName("angleSnap");
+    auto *snapLabel=new QLabel("Angle Snap"); snapLabel->setBuddy(snap);
+    for(int degrees:{0,15,45,90}) snap->addItem(degrees ? QString::number(degrees)+QChar(0xb0) : "Free",degrees);
+    snap->setCurrentIndex(1); methodLayout->addWidget(snapLabel); methodLayout->addWidget(snap);
+    snap->hide(); snapLabel->hide();
+    methodPanel->setFixedWidth(152); methodPanel->move(5,6); methodPanel->hide();
+    connect(snap,&QComboBox::currentIndexChanged,this,[this,snap]{viewport->setAngleSnap(snap->currentData().toInt()); viewport->setFocus();});
+    auto syncMethod=[=,this]{
+        bool on=select->isChecked(),line=method->currentIndex()==1;
+        adjust->setVisible(on && !line);
+        if(!on || line) adjust->setChecked(false);
+        snapLabel->setVisible(line); snap->setVisible(line);
+        methodPanel->setVisible(on); methodPanel->adjustSize();
+        if(on) methodPanel->raise();
+    };
+    connect(viewport,&Viewport::quadChanged,this,[methodPanel,fine](bool quad){
+        methodPanel->move(5,quad ? 35 : 6);
+        fine->move(5,methodPanel->geometry().bottom()+4);
+    });
+    connect(select,&QToolButton::toggled,this,syncMethod);
+    connect(method,&QComboBox::currentIndexChanged,this,[=,this]{
+        viewport->setLineSelection(method->currentIndex()==1); syncMethod(); viewport->setFocus();
+    });
+    connect(adjust,&QToolButton::toggled,this,[=,this](bool on){
+        fine->move(5,methodPanel->geometry().bottom()+4);
         fine->setVisible(on); if(on) fine->raise();
     });
     connect(fine,&SelectionPanel::changed,this,[this,fine]{viewport->setSelectionOptions(fine->options());});
@@ -319,6 +350,10 @@ Window::Window() {
         QListWidget#objects::item {height:27px;padding-left:4px;}
         QListWidget#objects::item:hover {background:#393c40;}
         QListWidget#objects::item:selected {background:#344e67;color:white;}
+        QFrame#methodPanel {background:#25272a;border:1px solid #666a70;border-radius:5px;}
+        QFrame#methodPanel QLabel {color:#e5e7ec;font:13px Arial;}
+        QFrame#methodPanel QComboBox {background:#282a2e;color:white;border:1px solid #73757a;border-radius:4px;padding:3px;}
+        QFrame#methodPanel QAbstractItemView {background:#282a2e;color:white;selection-background-color:#087afa;}
         QFrame#cutPanel {background:#25272a;border:1px solid #595c61;border-radius:4px;}
         QFrame#cutPanel QLabel {color:#e0e1e3;font:14px Arial;}
         QFrame#cutPanel QPushButton {font:13px Arial;background:#303236;border:1px solid #62656a;border-radius:3px;padding:5px;}

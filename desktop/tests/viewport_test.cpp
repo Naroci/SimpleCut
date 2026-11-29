@@ -478,6 +478,151 @@ private slots:
         history.reset(state);
         QCOMPARE(history.index(),0); QCOMPARE(history.last(),0);
     }
+    void lineHalfInEveryPane() {
+        sc::Window window;
+        window.resize(1180,820);
+        window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.activateWindow(); QVERIFY(QTest::qWaitForWindowActive(&window));
+        window.openPath(":/models/Grabensoldat.stl");
+        auto *view=window.findChild<sc::Viewport*>();
+        QTRY_COMPARE_WITH_TIMEOUT(window.findChild<QListWidget*>("objects")->count(),1,20000);
+        QTest::mouseClick(window.findChild<QToolButton*>("selectionTool"),Qt::LeftButton);
+        auto *method=window.findChild<QComboBox*>("selectionMethod");
+        method->setCurrentIndex(method->findText("Line Half"));
+        auto *snap=window.findChild<QComboBox*>("angleSnap");
+        QVERIFY(snap->isVisible()); QCOMPARE(snap->currentData().toInt(),15);
+        auto model=sc::readModel(":/models/Grabensoldat.stl");
+        const int triangles=int(model->triangles.size()/3);
+        auto drag=[&](QPoint a,QPoint b) {
+            QTest::mousePress(view,Qt::LeftButton,{},a);
+            QTest::mouseMove(view,b);
+            QTest::mouseRelease(view,Qt::LeftButton,{},b);
+        };
+        const QString capture=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
+        for(int field=-1;field<4;++field) {
+            view->setQuad(field>=0);
+            int w=view->width(),h=view->height();
+            QRect pane=field<0 ? view->rect() : QRect(field%2*w/2,field/2*h/2,w/2,h/2);
+            QPoint mid=pane.center();
+            QPoint a(pane.left()+12,mid.y()+12),b(pane.right()-12,mid.y()-12);
+            QPoint upper(pane.right()-26,pane.top()+50),lower(pane.right()-26,pane.bottom()-40);
+            auto before=view->confirmedFaces();
+            drag(a,b);
+            QTest::mouseMove(view,upper);
+            QCOMPARE(view->confirmedFaces(),before);
+            if(!capture.isEmpty() && (field<0 || field==3)) {
+                QTest::qWait(100);
+                QVERIFY(window.grab().save(QDir(capture).filePath(field<0 ? "line-half.png" : "line-half-quad.png")));
+            }
+            QTest::mouseClick(view,Qt::LeftButton,{},upper);
+            auto upperFaces=view->confirmedFaces();
+            QVERIFY(!upperFaces.empty() && int(upperFaces.size())<triangles);
+            drag(a,b); QTest::keyClick(view,Qt::Key_Escape);
+            QCOMPARE(view->confirmedFaces(),upperFaces);
+            drag(a,b); QTest::mouseClick(view,Qt::LeftButton,{},lower);
+            auto lowerFaces=view->confirmedFaces();
+            QCOMPARE(int(upperFaces.size()+lowerFaces.size()),triangles);
+            std::vector<int> overlap;
+            std::ranges::set_intersection(upperFaces,lowerFaces,std::back_inserter(overlap));
+            QVERIFY(overlap.empty());
+            QTest::keyClick(view,Qt::Key_Z,Qt::ControlModifier);
+            QCOMPARE(view->confirmedFaces(),upperFaces);
+            QTest::keyClick(view,Qt::Key_Y,Qt::ControlModifier);
+            QCOMPARE(view->confirmedFaces(),lowerFaces);
+            drag(a,b);
+            // Move the white center handle downward. This changes the upper half.
+            drag(mid,mid+QPoint(0,25));
+            QTest::mouseClick(view,Qt::LeftButton,{},upper);
+            QVERIFY(view->confirmedFaces().size()>upperFaces.size());
+        }
+    }
+    void planeAxesAndSnap() {
+        sc::Window window;
+        window.resize(1180,820); window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.openPath(":/models/Grabensoldat.stl");
+        QTRY_COMPARE_WITH_TIMEOUT(window.findChild<QListWidget*>("objects")->count(),1,20000);
+        auto *view=window.findChild<sc::Viewport*>();
+        auto model=sc::readModel(":/models/Grabensoldat.stl");
+        const int count=int(model->triangles.size()/3);
+        // The duplicate is coincident, so a visibility filter or a scene-wide
+        // plane test would silently select the wrong faces.
+        auto duplicate=model->parts.front();
+        duplicate.name="Second object";
+        sc::appendPart(*model,std::move(duplicate),std::vector<uint32_t>(model->triangles));
+        auto topology=std::make_shared<sc::MeshSelection>(*model);
+        view->setModel(model,topology); view->selectObject(0);
+        QTest::mouseClick(window.findChild<QToolButton*>("selectionTool"),Qt::LeftButton);
+        window.findChild<QComboBox*>("selectionMethod")->setCurrentIndex(1);
+        auto *snap=window.findChild<QComboBox*>("angleSnap");
+        const auto rect=view->rect();
+        const auto center=(model->minimum+model->maximum)*.5f;
+        const auto half=(model->maximum-model->minimum)*.5f;
+        const float norm=1/std::max({half.x(),half.y(),half.z()});
+        const float aspect=float(rect.width())/rect.height();
+        sc::Camera cam; cam.frame(*model,center,norm,aspect);
+        const float perPixel=2*sc::Camera::tangent(aspect)*cam.distance/rect.height();
+        QPoint mid(rect.width()/2,rect.height()/2);
+        auto atDepth=[&](QPoint pos) {
+            return perPixel*(cam.right()*(pos.x()-rect.width()*.5f)+cam.up()*(rect.height()*.5f-pos.y()));
+        };
+        const auto origin=atDepth(mid);
+        const auto sight=(origin-cam.backward()*cam.distance).normalized();
+        const auto normal=QVector3D::crossProduct(cam.right(),sight).normalized();
+        sc::MoveGizmo arrows(cam,rect,origin,1,sc::HandleShape::PlaneArrow);
+        sc::MoveGizmo rings(cam,rect,origin,1,sc::HandleShape::Ring,.62f);
+        auto drag=[&](QPoint a,QPoint b){
+            QTest::mousePress(view,Qt::LeftButton,{},a); QTest::mouseMove(view,b);
+            QTest::mouseRelease(view,Qt::LeftButton,{},b);
+        };
+        auto begin=[&]{drag(mid-QPoint(200,0),mid+QPoint(200,0));};
+        auto check=[&](QVector3D point,QVector3D expectedNormal){
+            const QPoint click(rect.right()-10,rect.top()+50);
+            QTest::mouseClick(view,Qt::LeftButton,{},click);
+            const bool positive=QVector3D::dotProduct(atDepth(click)-point,expectedNormal)>=0;
+            const auto &selected=view->confirmedFaces();
+            QVERIFY(!selected.empty()); QVERIFY(selected.back()<count);
+            for(int id=0;id<count;++id) {
+                const float d=QVector3D::dotProduct(topology->faceCenter(id)-point,expectedNormal);
+                if(std::abs(d)>2e-5f)
+                    QCOMPARE(std::binary_search(selected.begin(),selected.end(),id),(d>=0)==positive);
+            }
+        };
+        for(int axis=0;axis<3;++axis) {
+            begin();
+            auto tip=arrows.tips[axis].toPoint();
+            auto delta=((arrows.tips[axis]-arrows.origin)*.45f).toPoint();
+            drag(tip,tip+delta);
+            QVector3D moved=origin; moved[axis]+=arrows.displacement(axis,delta);
+            check(moved,normal);
+        }
+        for(int increment:{0,15,45,90}) for(int axis=0;axis<3;++axis) {
+            snap->setCurrentIndex(snap->findData(increment)); begin();
+            QPoint start,end;
+            for(int dy=-55;dy<=55 && start.isNull();dy+=2)
+                for(int dx=-55;dx<=55 && start.isNull();dx+=2) {
+                    QPoint pos=mid+QPoint(dx,dy);
+                    if(rings.hit(pos)!=axis || QLineF(mid,pos).length()<12) continue;
+                    if(std::ranges::any_of(arrows.tips,[&](auto tip){return QLineF(pos,tip).length()<10;})) continue;
+                    const QPoint target=pos+QPoint(43,29);
+                    const float degrees=std::abs(rings.rotationDegrees(axis,pos,target));
+                    if(degrees>50 && degrees<125) {start=pos;end=target;}
+                }
+            QVERIFY(!start.isNull());
+            float degrees=rings.rotationDegrees(axis,start,end);
+            if(increment) degrees=increment*std::round(degrees/increment);
+            drag(start,end);
+            QVector3D direction; direction[axis]=1;
+            auto expected=QQuaternion::fromAxisAndAngle(direction,degrees).rotatedVector(normal);
+            auto dir=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
+            if(!dir.isEmpty() && increment==15 && axis==0) {
+                QTest::mouseMove(view,QPoint(rect.right()-10,rect.top()+50));
+                QTest::qWait(50);
+                QVERIFY(window.grab().save(QDir(dir).filePath("line-half-rotated.png")));
+            }
+            check(origin,expected);
+        }
+    }
     void loadingIndicator() {
         sc::Window window;
         window.show();

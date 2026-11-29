@@ -37,6 +37,8 @@ public:
     explicit MeshSelection(const Model &model);
     // Ray in normalized viewport coordinates, independent of the render backend.
     int pick(QVector3D origin, QVector3D direction) const;
+    // Triangle centroids and viewport planes share normalized document coordinates.
+    QVector3D faceCenter(int face) const { return faces.at(face).center; }
     Region region(int seed,const SelectionOptions &options={}) const;
     std::vector<int> checkedFaces(const Region &region,int count) const;
     Region removalRegion(const std::vector<int> &selected,int hit,int origin,

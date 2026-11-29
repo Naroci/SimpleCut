@@ -38,6 +38,8 @@ public:
     void hoverObject(int id);
     void cancelTransform();
     void setSelectionOptions(SelectionOptions value) { selectionOptions=value; if(!committed) edit={}; clearHover(); }
+    void setLineSelection(bool enabled);
+    void setAngleSnap(int degrees) { angleSnap=degrees; }
     void setQuad(bool enabled);
     void setAppearance(const Appearance &settings) { appearance=settings; update(); }
     bool isQuad() const { return quad; }
@@ -63,7 +65,25 @@ protected:
     void keyReleaseEvent(QKeyEvent *) override;
     bool event(QEvent *) override;
 private:
-    enum class Drag { None, Orbit, Pan, Dolly, Axis, Transform };
+    enum class Drag { None, Orbit, Pan, Dolly, Axis, Transform, DrawLine, MovePlane, RotatePlane };
+    struct SelectionPlane {
+        QVector3D origin, along, normal;
+        int part=-1;
+    };
+    bool lineSelection=false, positiveHalf=true;
+    int angleSnap=15, planeAxis=-1;
+    float rotationAngle=0;
+    std::optional<SelectionPlane> plane;
+    SelectionPlane planeAtPress;
+    std::vector<int> planeFaces;
+    void clearPlane();
+    void finishLine(QPointF pos);
+    void updatePlaneDrag(QPointF pos);
+    void updatePlaneSide(QPointF pos);
+    void classifyHalf();
+    void commitHalf();
+    void paintPlane(QPainter &p) const;
+    bool beginPlaneEdit(QPointF pos);
     EditTool tool=EditTool::None;
     int object=-1,listHover=-1,moveAxis=-1;
     size_t objectBase=0;
