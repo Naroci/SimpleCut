@@ -1,117 +1,117 @@
 # SimpleCut
 
-Mit **SimpleCut Desktop** kannst du Teile eines 3D-Modells auswählen, entlang ihrer Mesh-Kanten abtrennen und als eigene Objekte bewegen oder exportieren. Der Viewer öffnet und exportiert **STL, OBJ, PLY, glTF, GLB, 3MF, FBX und BLEND**. Das mitgelieferte Beispiel **Grabensoldat** erscheint beim Start. Eigene Dateien öffnest du über **Öffnen** oder indem du sie ins Fenster ziehst.
+**SimpleCut Desktop** lets you select faces on a 3D model, separate them along mesh edges, then move or export the resulting objects. It opens and exports **STL, OBJ, PLY, glTF, GLB, 3MF, FBX and BLEND**. The bundled trench soldier, `Grabensoldat.stl`, opens on startup. Choose **Open** or drag a file into the window to load your own model.
 
-[Desktop bauen und starten](desktop/README.md#native-builds) · [Cross-Builds von Linux](desktop/README.md#cross-builds-von-linux) · [Blender-Add-on](#simplecut-für-blender)
+[Build and run the desktop app](desktop/README.md#native-builds) · [Cross-compile from Linux](desktop/README.md#cross-compiling-from-linux) · [Blender add-on](#simplecut-for-blender)
 
-## Schritt für Schritt die Schulterplatte abtrennen
+## Walkthrough: separate the shoulder plate
 
-### 1. Platte auswählen
+### 1. Select the plate
 
-Aktiviere links **Auswahl** und fahre über die breite Vorderseite der Schulterplatte. Gelb zeigt den vorgeschlagenen Bereich. Drehe das Mausrad aufwärts, um ihn zu erweitern, oder abwärts, um ihn zu verkleinern. **Linksklick** bestätigt die Auswahl. Die cyanfarbenen Striche wandern jetzt entlang der Grenze. Verdeckte Randabschnitte bleiben durch das Modell erkennbar. In **Quad View** kannst du dieselbe Auswahl von oben, vorne, rechts und in der Perspektive prüfen.
+Activate **Select** on the left and hover over the broad front face of the shoulder plate. Yellow shows the proposed selection. Scroll up to grow it or down to shrink it. **Left-click** to confirm. Cyan dashes now move around the boundary. Hidden sections remain visible through the model. Switch to **Quad View** to inspect the same selection from the top, front, right and perspective views.
 
-![Gelb markierte Schulterplatte des Grabensoldaten mit cyanfarbener Auswahlgrenze](docs/bilder/auswahl-platte.png)
+![The shoulder plate highlighted in yellow with a cyan selection boundary](docs/bilder/auswahl-platte.png)
 
-### 2. Fehlende Flächen ergänzen und Umhangflächen abwählen
+### 2. Add missing faces and remove part of the cloak
 
-Lass **Auswahl** aktiv. An der Unterkante der Platte kannst du die Grenze korrigieren, bevor du schneidest.
+Keep **Select** active and inspect the lower edge of the plate.
 
-| Gewünschte Änderung | Vorschau und Bestätigung |
+| What you see | What to do |
 | --- | --- |
-| Ein Stück der Platte fehlt | **Umschalt** halten und auf das fehlende Stück zeigen. Der neue Bereich erscheint **grün mit weißem Rand**. Mit dem Mausrad die Größe einstellen, dann mit **Umschalt + Linksklick** hinzufügen. |
-| Ein Stück des Umhangs ist mit ausgewählt | **Strg + Umschalt** halten und auf die betroffene Umhangfläche zeigen. Der abzuziehende Bereich erscheint **rot mit weißem Rand**. Mit dem Mausrad eingrenzen und mit **Strg + Umschalt + Linksklick** entfernen. |
+| Part of the plate is missing | Hold **Shift** and point at the missing piece. It appears **green with a white outline**. Adjust the region with the scroll wheel, then **Shift + left-click** to add it. |
+| The selection includes some of the cloak | Hold **Ctrl + Shift** and point at the unwanted faces. They appear **red with a white outline**. Adjust the region and **Ctrl + Shift + left-click** to remove it. |
 
-![Dieselbe Stelle unter der Schulterplatte, links die grüne Vorschau zum Hinzufügen und rechts die rote Vorschau zum Entfernen](docs/bilder/auswahl-hinzufuegen-entfernen.png)
+![The same area below the plate, showing the green add preview on the left and red remove preview on the right](docs/bilder/auswahl-hinzufuegen-entfernen.png)
 
-Die Vorschaufarbe zeigt, was der nächste Klick ändert. Lässt du die Tasten vor dem Klick los, bleibt der bisherige Stand erhalten. Auf dem Mac steht **Strg** bei der Teileauswahl für **Control (⌃)**.
+The preview shows exactly what the next click will change. Release the keys before clicking to leave the selection as it was. On macOS, use the physical **Control (⌃)** key for selection edits.
 
-### 3. Schnittflächen wählen und abtrennen
+### 3. Choose a cap and separate the plate
 
-Wechsle links zu **Schneiden**. Klicke auf eine der drei Bildkacheln und anschließend auf **Auswahl abtrennen**. Die Füllung gilt für die Schulterplatte und für die Gegenseite am Körper.
+Choose **Cut**, click a preview tile and press **Separate Selection**. The fill applies to both the detached plate and the opening in the body.
 
-- **Offen** lässt beide Schnittränder offen.
-- **Form folgen** schließt beide Seiten entlang des räumlichen Rands. Diese Option eignet sich für eine unebene Kontaktfläche am Schulterpanzer.
-- **Flach füllen** erzeugt ebene Abschlussflächen. Bei einem unebenen Rand verbinden zusätzliche Flächen den ursprünglichen Rand mit der Ebene.
+- **Open** leaves both boundaries open.
+- **Follow Shape** closes each side along the three-dimensional rim. Use it for an uneven contact surface such as the shoulder joint.
+- **Flat Fill** creates a planar cap on each side. Additional faces bridge an uneven rim to the cap plane.
 
-![Schneiden-Werkzeug mit den drei anklickbaren Vorschaubildern, Form folgen ist gewählt](docs/bilder/schulterpanzer-fuellvorschau.png)
+![Cut tool with three clickable cap previews and Follow Shape selected](docs/bilder/schulterpanzer-fuellvorschau.png)
 
-### 4. Die abgetrennte Platte bewegen
+### 4. Move the detached plate
 
-In der Objektliste rechts stehen jetzt Körper und Schulterplatte. Beim Überfahren einer Zeile zeigt eine hellblaue Kontur das zugehörige Objekt. Klicke auf die Zeile der Platte und aktiviere links **Bewegen**. Ziehe am **roten X-Pfeil**, bis die Platte seitlich frei neben dem Körper steht. Entsprechend verschieben der grüne Y-Pfeil und der blaue Z-Pfeil entlang der anderen Weltachsen. Loslassen übernimmt die Bewegung, **Esc** verwirft sie während des Ziehens.
+The **Objects** list now contains the body and the shoulder plate. Hover over a row to identify the object by its light blue outline. Click the plate's row, choose **Move**, then drag the **red X arrow** until the plate clears the body. Green and blue move it along the world Y and Z axes. Release to apply the move or press **Esc** during the drag to cancel it.
 
-![Die Schulterplatte wurde als eigenes Objekt seitlich vom Körper wegbewegt](docs/bilder/schulterplatte-verschoben.png)
+![The detached shoulder plate moved to the side of the body](docs/bilder/schulterplatte-verschoben.png)
 
-**Strg + Z** nimmt einen Schritt zurück, **Strg + Y** stellt ihn wieder her. So kannst du erst die Bewegung und dann den Schnitt rückgängig machen und die ursprüngliche Flächenauswahl weiterbearbeiten. Die Historie speichert bis zu 4.096 Schritte pro geöffnetem Dokument. Bei großen Mesh-Änderungen begrenzt das Speicherbudget die Anzahl.
+**Ctrl + Z** undoes a step and **Ctrl + Y** redoes it. To refine the original face selection, undo the move and then the cut. History holds up to 4,096 steps per open document, subject to a memory budget for large mesh edits.
 
-## Weitere Desktop-Werkzeuge
+## Other desktop tools
 
-- **Navigation und Quad View.** Mit der mittleren Maustaste drehst du die freie Kamera, mit **Umschalt + mittlerer Maustaste** verschiebst du den Ausschnitt. Das Mausrad zoomt außerhalb der Teileauswahl. **Quad View** oder **Strg + Alt + Q** schaltet die vier Ansichten ein. Bewegungen am Objekt sind in allen Feldern sichtbar. Die Navigation verwendet das mitgelieferte Blender-Profil. [Belegungen und Profil aktualisieren](desktop/README.md#bedienung)
-- **Erkennung anpassen.** Unter **Auswahl** öffnet das Reglersymbol die Feineinstellungen. Beginne mit **Automatisch**. Für eine breite Schulterplatte kannst du **Platten und Kanten** versuchen, für einen Hals **Engstellen**, für getrennt modellierte Stücke **Mesh-Insel** und für eingezogene Falten **Konkave Nähte**. **Inseln verbinden** und **Inselabstand** helfen, wenn etwa Helm und Kopf aus mehreren Inseln bestehen. Beim Beispiel erweitert eine Raste über der Helmschale den Vorschlag bis zum Hals.
-- **Drehen und Skalieren.** Ziehe einen farbigen Ring, um das aktive Objekt um seine Mitte zu drehen. Die Würfelgriffe skalieren entlang einer Weltachse. Der weiße Mittelgriff skaliert alle Achsen gleichmäßig. Alle drei Transformationswerkzeuge verwenden dieselben X-/Y-/Z-Farben und funktionieren auch in den orthografischen Ansichten. [Bewegen](docs/bilder/bewegen-quad.png) · [Drehen](docs/bilder/drehen-quad.png) · [Skalieren](docs/bilder/skalieren-quad.png)
-- **Objekte und Eigenschaften.** Durch die rechte Objektliste scrollst du mit dem Mausrad. Klappe **Eigenschaften** am unteren Viewportrand auf, um Name, Position, Maße, Rotation, Punkt- und Dreieckszahl, Material und Quelldatei zu sehen. Für einheitenlose STL-, OBJ- und PLY-Dateien gilt hier eine Modelleinheit als ein Millimeter. [Eigenschaften am Beispielmodell](docs/bilder/eigenschaften.png)
-- **Shader, Licht und Farbe.** Der Kugel-Button neben **Einzel** öffnet die Darstellungspalette. Die Vorschaukugeln zeigen sechs Oberflächen einschließlich **Hologram** und fünf Lichtaufbauten. Beide Gruppen lassen sich einzeln ausschalten. **Wireframe** zeigt die Polygonkanten. **Grundfarbe** färbt Flächen ohne eigenes Material. [Darstellungspalette](docs/bilder/palette.png)
+- **Navigation and Quad View.** Drag with the middle mouse button to orbit the free camera. Hold **Shift** and middle-drag to pan. The wheel zooms outside part selection. Click **Quad View** or press **Ctrl + Alt + Q** for four views. Object edits appear in every pane. [Navigation bindings and profile](desktop/README.md#controls)
+- **Selection Settings.** Click the sliders under **Select**. Start with **Automatic**. Try **Plates and Edges** for armor, **Narrow Connections** for a neck, **Mesh Island** for a disconnected part and **Concave Seams** for inward folds. **Join Islands** and **Island Gap** help when the helmet and head occupy separate mesh islands. On the example helmet shell, one scroll step grows the proposed selection to the neck.
+- **Rotate and Scale.** Drag a colored ring to rotate around the object's center. Drag a square handle to scale along one world axis, or the white center handle to scale uniformly. All three transform tools use the same axis colors and work in the orthographic panes. [Move](docs/bilder/bewegen-quad.png) · [Rotate](docs/bilder/drehen-quad.png) · [Scale](docs/bilder/skalieren-quad.png)
+- **Objects and Properties.** Scroll the object list with the wheel. Expand **Properties** below the viewport to see the name, position, dimensions, rotation, vertex and triangle counts, material and source file. SimpleCut treats one unit in a unitless STL, OBJ or PLY file as one millimeter. [Example properties](docs/bilder/eigenschaften.png)
+- **Shaders, lighting and color.** The sphere button beside **Single** opens the appearance palette. Its previews show six surface shaders, including **Hologram**, and five lighting setups. Each group can be switched off independently. **Wireframe** shows polygon edges. **Base Color** colors faces without a material. [Appearance palette](docs/bilder/palette.png)
 
-## Das Ergebnis exportieren
+## Export the result
 
-| Was soll gespeichert werden? | Bedienung |
+| What to save | How |
 | --- | --- |
-| Körper und Platte gemeinsam | **Exportieren → Gesamtes Modell** wählen, dann Format, Dateiname und Zielordner festlegen. |
-| Nur die Platte oder ein ausgewählter Flächenbereich | Objekt anklicken oder Flächenauswahl bestätigen, dann **Exportieren → Aktuelle Auswahl** wählen. Eine Flächenauswahl lässt sich bereits vor dem Abtrennen exportieren. |
-| Für jedes Objekt eine eigene Datei | Oben **Collection exportieren** anklicken, Format und Zielordner wählen, Dateivorschau prüfen und exportieren. Im regulären Dialog heißt derselbe Umfang **Single Collection**. |
+| Body and plate together | Choose **Export → Entire Model**, then set the format, file name and destination folder. |
+| Just the plate or selected faces | Click the object or confirm a face selection. Choose **Export → Current Selection**. You can export a face selection before separating it. |
+| One file for each object | Click **Export Collection**, choose the format and destination folder, check the file preview and export. The same option is called **Single Collection** in the regular export dialog. |
 
-Die Collection übernimmt die bearbeiteten Positionen und verwendet das Muster `Originalname.Objektname.Endung`. Für eine Quelldatei `Modell.v2.obj` mit den Objekten `Schild` und `Helm` entstehen beim STL-Export die unten gezeigten Dateien.
+A collection keeps the objects' edited positions and names each file `SourceName.ObjectName.extension`. For example, exporting the objects `Shield` and `Helmet` from `Model.v2.obj` produces the two STL files shown below.
 
-![Collection-Dialog mit Format, Zielordner und Dateivorschau für Schild und Helm](docs/bilder/collection-direktexport.png)
+![Export Collection dialog with the format, destination folder and file preview for Shield and Helmet](docs/bilder/collection-direktexport.png)
 
-Verfügbar sind **STL, OBJ, PLY, glTF, GLB, 3MF, FBX und BLEND**. STL speichert Dreiecksgeometrie. Bei OBJ gehören die erzeugte OBJ- und gegebenenfalls MTL-Datei zusammen. BLEND-Import und -Export benötigen eine lokale Blender-Installation ab 4.2. [Eigenschaften der Exportformate](desktop/README.md#dateien-und-darstellung)
+STL stores triangle geometry. When exporting OBJ, keep the OBJ and any generated MTL file together. BLEND import and export require a local Blender installation, version 4.2 or later. [Details for all eight formats](desktop/README.md#files-and-appearance)
 
-## SimpleCut für Blender
+## SimpleCut for Blender
 
-SimpleCut trennt einen gewählten Querschnitt eines Meshes und erzeugt zwei separat auswählbare Objekte. Beide erhalten dieselbe Schnittfläche aus Vierecken. Bei einer Flächenauswahl wird genau die orange markierte Geometrie zum neuen Objekt.
+The Blender add-on separates a selected mesh cross section into two independently selectable objects. Both sides receive matching quad caps. With a face selection, the orange geometry becomes the new object.
 
 ### Installation
 
-Aus dem Quellcode erstellst du das Installationsarchiv mit dem zweiten Befehl unter [Lokale Prüfung](#lokale-prüfung). In Blender ab 4.2 unter **Bearbeiten → Einstellungen → Add-ons** das Menü oben rechts öffnen, **Von Festplatte installieren…** wählen und die Datei **simplecut-0.1.3.zip** öffnen. Im 3D-Viewport mit **N** die Seitenleiste öffnen und **SimpleCut** wählen. Getestet mit Blender 5.0.1.
+Build the installable archive using the second command under [Local checks](#local-checks). In Blender 4.2 or later, open **Edit → Preferences → Add-ons**, use the top-right menu to choose **Install from Disk…** and open **simplecut-0.1.3.zip**. Press **N** in the 3D viewport and open the **SimpleCut** tab. The add-on has been tested with Blender 5.0.1.
 
-### Körperteil mit der Maus auswählen
+### Select a body part with the mouse
 
-**Körperteil auswählen** starten und die gewünschte Stelle anklicken. Der orange Vorschlag wächst über benachbarte Flächen. Kantenwinkel und Reichweite begrenzen ihn. Nach einer Änderung dieser Werte erneut auf das Modell klicken. Für eine bereits getrennte Mesh-Insel den Mauszeiger darauf halten und **L** drücken.
+Start **Select Body Part** and click the model. The orange proposal grows across neighboring faces within the configured edge angle and reach. Click again after changing either setting. For a separate mesh island, hover over it and press **L**.
 
-**Umschalt + Linksklick** ergänzt das getroffene Teil in jedem Auswahlmodus. Eine separate, bislang unmarkierte Mesh-Insel wird vollständig aufgenommen. Auf einem durchgehenden Mesh oder einer schon teilweise markierten Insel bestimmen Kantenwinkel und Reichweite den zusätzlichen Bereich. **Umschalt + Ziehen** malt Flächen dazu.
+**Shift + left-click** adds the part under the pointer in any selection mode. It adds an entire unselected island. On a continuous mesh or an already partially selected island, the edge angle and reach determine how far the addition extends. **Shift-drag** paints additional faces.
 
-Mit **Bereich dazu anklicken** weitere Bereiche desselben Mesh-Objekts zur orangefarbenen Auswahl hinzufügen. In diesem Modus ergänzt **L** die gesamte Mesh-Insel unter dem Zeiger. Mit **Dazumalen** und **Abziehen** direkt am Modell malen. Der Pinsel bearbeitet zusammenhängende sichtbare Flächen unter der Spitze. Zum Bearbeiten der Rückseite die Ansicht drehen. **Rand erweitern**, **Verkleinern** und **Letzten Schritt zurück** erlauben kleine Korrekturen. **Teile trennen** übernimmt die Auswahl, **Abbrechen** verwirft sie. Für eine Grenze mitten durch vorhandene Dreiecke gibt es den gezeichneten Schnitt.
+Use **Click to Add Region** to add other regions of the same object. In this mode **L** adds the entire island under the pointer. **Paint to Add** and **Paint to Remove** act on connected visible faces under the brush. Orbit to paint the back. **Grow Boundary**, **Shrink Boundary** and **Undo Last Step** provide finer control. Choose **Separate Parts** to apply or **Cancel** to discard. To cut across existing triangles, use a drawn cut.
 
-### Einen Arm entlang einer Linie abtrennen
+### Detach an arm along a line
 
-1. STL oder OBJ über Blender importieren oder eine vorhandene Blend-Datei öffnen. Das Mesh im Objektmodus auswählen.
-2. Bei Bedarf **Einzelansicht / Quad View** einschalten. **Geraden Schnitt zeichnen** wählen und im gewünschten Ansichtsfenster ziehen. Die Ebene reicht in Blickrichtung durch das Modell. In einer orthografischen Ansicht lässt sich diese Richtung besonders gut beurteilen.
-3. Auf die gewünschte **Konturlinie** am Arm klicken. Die aktive Kontur erscheint orange. Bei überlagerten Linien mit **Tab** wechseln oder die Kontur in einem anderen Ansichtsfenster anklicken.
-4. Ist der Arm etwa an Schulter und Hand befestigt, **Weitere Schnittstelle setzen** wählen und die zweite Grenze zeichnen. **Teile trennen** oder **Enter** trennt und füllt beide Teile. **Esc** verwirft den Entwurf. Der Ausgangszustand lässt sich mit Blenders Rückgängig-Funktion wiederherstellen.
-5. Beide Objekte sind ausgewählt. **STL je Teil** oder **OBJ je Teil** schreibt für jedes ausgewählte Mesh eine eigene Datei. Bereits vorhandene Dateinamen erhalten einen neuen Nummernzusatz. STL trianguliert die Flächen. OBJ und die Blend-Datei erhalten die Quads. Der OBJ-Teileexport schreibt die Geometrie ohne Materialdatei.
+1. Import STL or OBJ into Blender or open a BLEND file. Select the mesh in Object Mode.
+2. Optionally switch to **Single / Quad View**. Choose **Draw Straight Cut** and drag in the desired pane. The plane extends through the model along the viewing direction. An orthographic view makes that direction easier to judge.
+3. Click the contour on the arm. The active contour appears orange. If contours overlap, press **Tab** to cycle or click the contour in another pane.
+4. If the arm is attached at both shoulder and wrist, choose **Mark Another Cut** and mark the second boundary. **Separate Parts** or **Enter** separates and caps both pieces. **Esc** cancels the preview. Blender's Undo restores the original mesh.
+5. Both resulting objects are selected. **STL per Part** or **OBJ per Part** writes a file for each selected mesh. Existing file names receive a numeric suffix. STL triangulates faces. OBJ and BLEND retain quads. The add-on's OBJ part exporter writes geometry only.
 
-### Formen und Kantennähte
+### Freehand profiles and edge seams
 
-**Freihandprofil zeichnen** im **Objektmodus** starten. Für einen Kreisschnitt die linke Maustaste gedrückt halten, einen Bereich umfahren und nahe am Startpunkt loslassen. Die Vorschau zeigt das getroffene Teil orange. Bei mehreren getrennten Treffern mit **Nächstes Teil** wechseln. **Teile trennen** oder **Enter** übernimmt die Wahl. Der geschlossene Umriss schneidet in die Tiefe der Zeichenansicht.
+Start **Draw Freehand Profile** in Object Mode. To cut a loop, hold the left mouse button, trace a region and release near the start. The preview highlights the hit part in orange. Use **Next Part** for multiple disconnected hits. Choose **Separate Parts** or press **Enter** to apply. The closed outline extends into the scene along the drawing view.
 
-Eine offene Freihandlinie zieht eine Kurve in Blickrichtung durch das Mesh. Der Strich muss vom Start zum Ende vorwärts laufen. Seine Endsegmente werden bis über den Modellrand verlängert. Die optionale Glättung vereinfacht die Linie mit einer einstellbaren Pixeltoleranz. Für eine geschlossene, auf der Oberfläche verlaufende Naht gibt es ein eigenes Werkzeug.
+An open freehand line creates a curved cut along the view direction. Draw in one direction from start to finish. The end segments extend past the model. Optional smoothing simplifies the stroke using a pixel tolerance.
 
-**Naht auf scharfen Kanten** verbindet angeklickte Anker über vorhandene Mesh-Kanten, deren Flächenwinkel den eingestellten Schwellenwert erreicht. Nahe einer sichtbaren Kante klicken, an Abzweigungen Zwischenanker setzen und die Figur bei Bedarf drehen. Die Rücktaste entfernt den letzten Pfadpunkt. **Enter** schließt die Naht über einen freien Kantenpfad. Ein weiteres **Enter** bestätigt die Trennung. Dafür braucht das Mesh eine durchgehende, trennende Kantenfolge. 
+Use **Trace Sharp Edges** for a closed seam on the surface. It connects the anchors you click along mesh edges that meet the angle threshold. Click near a visible edge and add anchors at branches. Orbit as needed. **Backspace** removes the last path segment. **Enter** closes the seam along available edges. Press **Enter** again to separate the parts. The mesh must contain a continuous edge path that separates the region.
 
-### Schnittflächen und Modellzustand
+### Caps and mesh state
 
-Für einfache Querschnitte erzeugt SimpleCut ein regelmäßiges Quad-Gitter. Bei Rohren verbindet es Außen- und Innenrand. Bei komplexeren ebenen Konturen kann ein unregelmäßiges Netz aus Vierecken entstehen. Unbrauchbare Konturen werden vor der Übernahme abgewiesen. Ein verschmolzener Arm benötigt eine tatsächlich trennende Naht. Offene, selbstüberschneidende oder nicht-mannigfaltige Modelle können eine Reparatur in Blender erfordern.
+Simple cross sections receive a regular quad grid. For tubes, the cap connects the outer and inner boundaries. More complex planar contours can produce irregular quads. The add-on checks the contour before applying the cut. A fused arm needs a seam that fully separates it. Open, self-intersecting or non-manifold meshes may need repair in Blender.
 
-Der Schnitt arbeitet auf dem sichtbaren ausgewerteten Mesh. Beim Bestätigen werden Modifier und der aktuelle Shape-Key-Zustand in die neuen Meshes eingerechnet. Für weitere parametrische Bearbeitung die Blend-Datei vor dem Schnitt speichern. Beide Teile behalten die Lage des Ausgangsobjekts.
+The cut operates on the visible, evaluated mesh. Applying it bakes modifiers and the current shape-key state into the new meshes. Save the BLEND file before cutting if you want to keep editing those parameters. Both parts retain their original placement.
 
-### Lokale Prüfung
+### Local checks
 
 ```sh
 blender -b --factory-startup --python-exit-code 1 --python tests/blender_smoke.py
 blender -b --command extension build --source-dir simplecut --output-dir .
 ```
 
-### Beispiel mit dem Grabensoldaten
+### Trench soldier example
 
-Unter **Beispiele** liegt eine Blender-Datei mit vier einzeln auswählbaren Objekten sowie einem STL-Export je Objekt. Am Arm wurden zwei Grenzen an Schulter und Handgelenk gesetzt. Die Hand bleibt bei der Ausrüstung. Am Sockel liegen die beiden Grenzen an den Schuhsohlen. Die Blend-Datei zeigt die ursprüngliche Position der Teile. Das Vorschaubild zeigt sie auseinandergezogen.
+The [example folder](Beispiele) contains a Blender file with four separately selectable objects and an STL export for each. The arm has boundaries at the shoulder and wrist. The hand stays with the equipment. The base has boundaries at both soles. The BLEND file shows the original positions and the preview shows the parts spread apart.
 
-Alle neuen Schnittflächen lassen sich über das ganzzahlige Flächenattribut `simplecut_cap` (Wert 1) identifizieren. Der Rumpf enthält 31 offene Kanten aus der Ausgangsdatei. Ihre Positionen wurden mit dem Original verglichen.
+New cap faces carry the integer face attribute `simplecut_cap` with value 1. The torso retains 31 open edges from the source mesh. Their positions were checked against the original.

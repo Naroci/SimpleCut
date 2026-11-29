@@ -1,95 +1,92 @@
 # SimpleCut Desktop
 
-Eigenständiger C++20-Prototyp mit Qt 6.10.2 Widgets, QRhi und Assimp. Das Startmodell ist eine reduzierte und für den Viewer ausgerichtete Kopie des Grabensoldaten aus dem Projekt. Über **Öffnen**, den Systemkurzbefehl zum Öffnen, Drag-and-drop oder einen Dateipfad als erstes Startargument lassen sich eigene Modelle laden.
+SimpleCut is a C++20 desktop model editor built with Qt 6.10.2 Widgets, QRhi and Assimp. The startup model is a reduced copy of the trench soldier oriented for viewing. Click **Open**, use the system Open shortcut, drop a file into the window or pass its path as the first command-line argument. Imports lasting longer than 350 ms show the file name and current step over the viewport until the first frame appears.
 
-[Bebilderte Schritt-für-Schritt-Anleitung am Schulterpanzer](../README.md#schritt-für-schritt-die-schulterplatte-abtrennen)
+[Illustrated walkthrough for separating the shoulder plate](../README.md#walkthrough-separate-the-shoulder-plate)
 
-Bei längeren Importen erscheint nach 350 ms eine Ladeanzeige über dem Viewport. Sie nennt Datei und Arbeitsschritt und schließt sich mit dem ersten dargestellten Bild.
+## Controls
 
-## Bedienung
+| Action | Bundled Blender profile |
+| --- | --- |
+| Orbit / pan | Middle-drag / Shift + middle-drag |
+| Zoom | Scroll or Ctrl + middle-drag vertically |
+| Frame model | Home or Numpad Decimal. Hold Ctrl to frame all views. |
+| Axis views | Numpad 1, 3, 7. Hold Ctrl for the opposite side. |
+| Orbit in steps | Numpad 2, 4, 6, 8 |
+| Toggle perspective | Numpad 5 |
+| Toggle Quad View | Ctrl + Alt + Q or the view buttons |
+| Select part | Activate **Select**, hover, adjust with the wheel and left-click. |
+| Add faces | Hold Shift, adjust the green preview with the wheel, then Shift + left-click. |
+| Remove faces | Hold Ctrl + Shift, adjust the red preview with the wheel, then Ctrl + Shift + left-click. |
+| Undo / redo | Ctrl + Z / Ctrl + Y. Ctrl + Shift + Z also redoes. |
+| Export | **Export**, Ctrl + S or the platform Save As shortcut. On macOS use ⌘S. |
+| Appearance palette | Sphere button beside **Single**. Esc closes the palette. |
 
-| Aktion | Belegung des enthaltenen Blender-Profils |
-|---|---|
-| Rückgängig / Wiederholen | Strg + Z / Strg + Y, alternativ Strg + Umschalt + Z zum Wiederholen |
-| Drehen | Mittlere Maustaste ziehen |
-| Verschieben | Umschalt + mittlere Maustaste ziehen |
-| Zoomen | Mausrad oder Strg + mittlere Maustaste vertikal ziehen |
-| Modell einpassen | Pos1 oder Nummernblock-Punkt, mit Strg für alle Ansichten |
-| Achsansichten | Nummernblock 1, 3, 7, mit Strg für die Gegenseite |
-| Schrittweise drehen | Nummernblock 2, 4, 6, 8 |
-| Perspektivisch / orthografisch | Nummernblock 5 |
-| Einzelansicht / Quad View | Strg + Alt + Q oder Ansichtsbutton |
-| Zur Auswahl hinzufügen | Umschalt halten, grüne Vorschau mit dem Mausrad anpassen, mit Umschalt + Linksklick übernehmen. |
-| Aus der Auswahl entfernen | Strg + Umschalt halten, rote Vorschau mit dem Mausrad anpassen, mit Strg + Umschalt + Linksklick abziehen. |
-| Teileauswahl | In der linken Werkzeugleiste **Auswahl** anklicken |
-| Bereich anpassen und übernehmen | Über dem Modell Mausrad aufwärts/abwärts, dann Linksklick |
-| Exportieren | **Exportieren** neben **Öffnen**, Strg + S oder der Systemkurzbefehl für „Speichern unter“, auf macOS auch ⌘S |
-| Darstellung ein- und ausblenden | Kugel-Button neben **Einzel**, Esc schließt die Palette |
+**Quad View** places Top at upper left, Front at lower left, Right at lower right and the free camera at upper right. The orthographic views start with the free camera's framing and keep their orientations locked. Pan and zoom use the pane under the pointer. Numpad orbit, projection and axis commands address the free camera even from a locked pane.
 
-Die Historie gilt für das geöffnete Dokument. Sie umfasst bestätigte Teile- und Objektauswahlen, Schnitte, Verschiebungen, Drehungen, Skalierungen sowie Änderungen an Shader, Licht, Wireframe und Grundfarbe. Nach einer neuen Änderung beginnt am aktuellen Stand ein neuer Verlauf. Bis zu 4.096 Schritte sind verfügbar. Für ältere Zustände werden rund 512 MiB veranschlagt, bei großen Schnitten fallen die ältesten Schritte zuerst weg. Beim Öffnen eines neuen Modells beginnt die Historie von vorn.
-
-**Eigenschaften** lässt sich am unteren Rand der Einzel- und Quad-Ansicht einklappen. Es zeigt den aktiven Objektnamen, die Mitte seiner Begrenzung in Weltkoordinaten, die Ausdehnung entlang X/Y/Z, die Objektrotation, unterschiedliche Punktpositionen, Dreiecke, Materialfarbe und Quelldatei. Die Anzeige nimmt bei STL und OBJ einen Millimeter pro Modelleinheit an. Ab einer Objektausdehnung von 100 mm erscheinen Längen in Zentimetern. Beim Verschieben folgt die Positionsanzeige dem Objekt.
-
-**Quad View** zeigt oben links die Draufsicht, unten links die Vorderansicht, unten rechts die rechte Seite und oben rechts die freie Kamera. Beim Einschalten übernehmen die Seitenansichten den aktuellen Ausschnitt der freien Ansicht. Die drei Seitenkameras sind gegen Drehen gesperrt. Pan und Zoom wirken im Feld unter dem Zeiger. Achsen-, Orbit- und Projektionsbefehle des Nummernblocks adressieren die freie Kamera, auch wenn der Zeiger über einer gesperrten Ansicht steht.
-
-Bei aktiver **Auswahl** zeigt jedes Ansichtsfeld rechts oben den Werkzeugnamen. Die gelbe Vorschau folgt der Oberfläche unter dem Mauszeiger. Das Werkzeug verwendet Objektgrenzen und zusammenhängende Mesh-Inseln. Bei verschmolzener Geometrie sucht es nach schmalen Übergängen, etwa an Hals und Handgelenk. Beim Hochscrollen erweitert sich der Vorschlag in Stufen und beim Herunterscrollen geht er auf die vorige Stufe zurück. Beim Grabensoldaten erweitert eine Raste über der Helmschale die Auswahl über die Kontaktfläche bis zum Hals. Die große Schulterplatte lässt sich auf ihrer breiten Vorderfläche anvisieren. Ein Linksklick übernimmt ihn, ein Klick auf den Hintergrund hebt die Auswahl auf. In Quad View zeigen alle vier Kameras denselben Bereich. Mit **Schneiden → Auswahl abtrennen** werden ausgewählte Flächen und Rest zu separaten Objekten. Die Bildkacheln zeigen dieselbe Schulterplatte. Ein Klick wählt die Füllung, der Tooltip erklärt die Wirkung auf beide Teile. **Offen** lässt den Rand offen. **Form folgen** schließt beide Seiten entlang des räumlichen Schnittrands. **Flach füllen** erzeugt einen ebenen Abschluss. Unter **Exportieren** stehen das gesamte Modell, die bestätigte Auswahl und **Single Collection** zur Wahl. **Collection exportieren** in der oberen Leiste öffnet direkt Format, Zielordner und Dateivorschau. Pro Objekt entsteht eine Datei nach dem Muster `Originalname.Objektname.Endung`. Die Objektposition bleibt erhalten.
-
-Die rechte Objektliste aktiviert ein Objekt per Klick und zeigt beim Überfahren dessen Kontur in jeder Ansicht. Unter **Bewegen** verschieben die roten, grünen und blauen Pfeile das aktive Objekt entlang der Weltachsen X, Y und Z. Zeigt eine Achse direkt in die Kamera, lässt sich ihr Punkt vertikal ziehen. Escape bricht das Ziehen ab.
-
-**Drehen** bewegt das Objekt um seine Mitte entlang des gezogenen Achsenrings. **Skalieren** verändert es entlang der am Würfel markierten Weltachse. Am weißen Mittelgriff skaliert es gleichmäßig, nach rechts oben größer und nach links unten kleiner. Größe, Strichstärke und X-/Y-/Z-Farben entsprechen dem Bewegen-Werkzeug. Alle drei Werkzeuge funktionieren in der Einzelansicht und in jedem Quad-Feld. Die Eigenschaften zeigen Maße und Ausrichtung beim Ziehen. Loslassen übernimmt einen Schritt in die Historie. Jeder Export übernimmt die bearbeitete Geometrie.
-
-Beim Anvisieren zeigt eine durchgezogene cyanfarbene Linie den sichtbaren Außenrand. Verdeckte Abschnitte erscheinen gestrichelt durch das Modell. Nach dem Linksklick bleibt das Teil beim Bewegen des Zeigers ausgewählt. Kurze cyanfarbene Striche wandern entlang der Kontur. Jede Kamera prüft die Verdeckung aus ihrem eigenen Blickwinkel.
-
-Nach dem Bestätigen kannst du die Auswahl in jedem Ansichtsfeld bearbeiten. **Umschalt** zeigt neue Flächen grün mit weißem Rand. **Strg + Umschalt** zeigt bereits ausgewählte Flächen zum Entfernen rot mit weißem Rand. Das Mausrad passt den Teilbereich an. Ein Linksklick mit gehaltenen Tasten übernimmt genau die Vorschau. Lässt du die Tasten vorher los, bleibt die Auswahl erhalten. Auch getrennte Mesh-Inseln lassen sich so zu einer Auswahl zusammenfassen. Auf dem Mac entspricht Strg der Control-Taste (⌃).
-
-Unter **Auswahl** öffnet der Reglerbutton die **Feineinstellungen**. Jede Einstellung hat ein Info-Symbol mit Erklärung. **Inselabstand** legt die tolerierte Lücke relativ zur Größe des getroffenen Teils fest. **Kantenschutz** beeinflusst, wie stark Knicke das Wachstum bremsen und wie eng die Auswahl einer Platte folgt.
-
-| Erkennungsmodus | Einsatz |
-|---|---|
-| Automatisch | Kombiniert vorhandene Inseln, lokale Engstellen und flächige Teile mit erkennbarem Rand. Grundstellung für Helm und Schulterplatte. |
-| Mesh-Insel | Erfasst die über gemeinsam genutzte Kanten verbundene Oberfläche. Die Auswahl endet an der Inselgrenze. |
-| Platten und Kanten | Bevorzugt dünne flächige Teile. Vorderfläche, Rand und eine erkennbare Gegenfläche bestimmen die Ausdehnung. |
-| Engstellen | Sucht einen schmalen Querschnitt oder eine Einschnürung entlang der Oberfläche. |
-| Konkave Nähte | Gewichtet einwärts geknickte Kanten und sucht einen geschlossenen Rand um den Treffer mit geringer Schnittkostensumme. |
-
-Die Erkennung arbeitet auf den 3D-Dreiecken. Bei jeder neuen oder geänderten Vorschau prüft SimpleCut Vorder- und Rückgrenzen entlang der drei Raumachsen. Eine einzelne ausgelassene Fläche kann aufgenommen werden, wenn alle drei Kantennachbarn ausgewählt sind und die sechs Tiefengrenzen sie stützen. Anatomische Grenzen bleiben bei verschmolzenen Modellen geometrische Schätzungen. Die Gewichtung konkaver Kanten orientiert sich an der Arbeit von [Golovinskiy und Funkhouser](https://www.cs.princeton.edu/~funk/sigasia08.pdf). Die Implementierung nutzt den vorhandenen C++/Qt-Stack.
-
-Das mitgelieferte [Navigationsprofil](assets/blender-navigation.json) stammt aus der wirksamen Blender-5.0.1-Benutzerkonfiguration. Enthalten sind die aktiven Tasten-, Maus- und Gestenbelegungen, Turntable mit 0,4° pro Pixel, vertikales Dolly, 15° Drehschritte und die Quad-Sperren. Für BLEND-Import und -Export verwendet der Viewer eine lokale Blender-Installation. Für einen erneuten Profilabzug in einem eigenen Blender-Prozess aus dem Projektstamm starten und anschließend neu bauen:
+The bundled [navigation profile](assets/blender-navigation.json) captures the active user keymap and preferences from Blender 5.0.1, including turntable orbit at 0.4° per pixel, vertical dolly, 15° orbit steps and quad locks. The viewer frames the full model. Mouse and keyboard bindings have been tested. Physical touchpad gestures and 3Dconnexion devices have not been verified. To capture another profile, run Blender with an initialized window keymap from the project root, then rebuild.
 
 ```sh
 blender --disable-autoexec --python desktop/tools/blender_navigation.py -- desktop/assets/blender-navigation.json
 ```
 
-Der Abzug des Navigationsprofils benötigt Blenders initialisierte Fenster-Keymap. Der Hintergrundmodus liefert dafür leere Tastentabellen. Getestet wurden Maus und Tastatur. Hardwaregesten auf einem physischen Touchpad sowie 3Dconnexion-Geräte sind nicht Teil dieser Prüfung. Der Viewer verwendet das gesamte geladene Modell als Fokusziel.
+### Select and refine a part
 
-## Dateien und Darstellung
+**Select** highlights candidate faces in yellow. Aim at the broad front of the example shoulder plate or scroll up one step from the helmet shell to include the head down to the neck. Scroll down to return to the previous size. A solid cyan line marks the visible boundary and dashed segments show the far side through the model. Click to confirm. The dashes then travel around the boundary, and all four views show the same selection. Click the background to clear it.
 
-Über **Öffnen**, Drag-and-drop oder den Startparameter lassen sich dieselben acht Formate laden, die im Exportdialog angeboten werden. Beim Import übernimmt SimpleCut die statische Mesh-Geometrie. Bei Szenendateien werden Objektinstanzen und ihre Transformationen in Weltkoordinaten ausgewertet. glTF und GLB verwenden Meter, FBX seine Szeneneinheit und 3MF die im Modell angegebene Einheit. Intern arbeitet SimpleCut in Millimetern. STL, OBJ und PLY werden als einheitenlose Koordinaten in Millimetern interpretiert. Bei glTF mit externem Geometriepuffer die BIN-Datei zusammen mit der glTF-Datei aufbewahren. Für BLEND öffnet SimpleCut die aktive Szene mit einer lokalen Blender-Installation ab 4.2. Animationen, Kameras und komplexe Materialgraphen gehören außerhalb des statischen Mesh-Imports zum Quellprojekt.
+Hold **Shift** or **Ctrl + Shift** to preview an addition or removal with a white outline. Scroll to adjust its extent, then click with the keys held to apply it. Release the keys before clicking to discard the preview. Separate mesh islands can belong to the same selection. On macOS use the physical Control (⌃) key for these edits.
 
-- **STL** liest ASCII- und Binärdateien und schreibt binäre Dreiecksgeometrie in den Originalkoordinaten.
-- **OBJ** erhält Polygonflächen und schreibt die Geometrie samt Normalen. Diffuse OBJ/MTL-Materialfarben werden geladen. Ist eine Grundfarbe zugewiesen, erhalten ausschließlich materiallose Teile beim OBJ-Export diese Farbe. Eine zugehörige MTL-Datei wird im selben Ordner abgelegt. OBJ und MTL zusammen weitergeben. Texturabbildungen, UV-Bearbeitung und komplexe Materialgraphen gehören zu einer späteren Ausbaustufe.
-- **PLY** schreibt binäre Polygongeometrie in den Originalkoordinaten. Material- und zugewiesene Grundfarben werden als RGB-Werte pro Punkt gespeichert. Die Teile werden zu einem Mesh zusammengefasst.
-- **glTF 2.0 und GLB** schreiben triangulierte Modellteile mit Namen, Normalen und Materialfarben. Sowohl die JSON-Variante als auch die binäre GLB enthalten die Geometrie in derselben Datei.
-- **3MF** speichert die triangulierten Modellteile als separate Bauobjekte mit Namen, Millimetereinheiten und zugewiesenen Farben. Offene Flächen werden übernommen. Der Export repariert das Mesh nicht.
-- **FBX** schreibt eine binäre Szene mit statischen Meshes, Objektgrenzen und diffusen Materialfarben.
-- **BLEND** speichert eine bearbeitbare Blender-Szene mit Mesh-Objekten und Materialien. Dafür benötigt der Viewer lokal Blender ab 4.2. Er sucht in `PATH` sowie unter Windows und macOS im Standard-Installationsverzeichnis. Ein abweichender Programmpfad lässt sich über `SIMPLECUT_BLENDER` festlegen.
+Open the sliders under **Select** for **Selection Settings**. **Join Islands** extends growth across nearby components. **Island Gap** sets the tolerated gap relative to the size of the hit part. **Edge Protection** limits growth across sharp folds. Each setting has an information button.
 
-Über **Exportieren**, **Strg+S** oder auf macOS **⌘S** den Exportdialog öffnen. Format, Dateinamen und Zielordner wählen und mit **Exportieren** bestätigen. Die Dateiendung folgt der Formatwahl. Der gewählte Umfang bestimmt, welche Objekte oder Flächen gespeichert werden. Bei STL- und OBJ-Quellen gilt für Zielformate mit Maßeinheiten ein Koordinatenschritt als ein Millimeter. Achsen und Maßstab werden für das Zielsystem umgerechnet. Vorhandene Materialfarben haben Vorrang vor der gewählten Grundfarbe. Die Vorschau für Shader, Beleuchtung und Wireframe bleibt auf den Viewport beschränkt.
+| Detection Mode | How it finds a boundary |
+| --- | --- |
+| Automatic | Combines mesh islands, narrow connections and plates. Start here for the helmet and shoulder. |
+| Mesh Island | Follows faces connected by shared edges. |
+| Plates and Edges | Uses the front, rim and opposing surface of a thin part. |
+| Narrow Connections | Searches for a narrow cross section such as a neck or wrist. |
+| Concave Seams | Favors inward folds and looks for a low-cost closed boundary around the hit. |
 
-- **Darstellung** bietet Ton, Kunststoff, Metall, Porzellan, Gummi und Hologram sowie fünf Lichtaufbauten. Beide Gruppen haben zusätzlich „Aus“. Die Kugelvorschauen verwenden dieselbe Schattierungsfunktion wie die GPU. Wireframe zeigt die ursprünglichen Polygonkanten. Die Grundfarbe wird je geladenem Modell zurückgesetzt. Die aktuelle Material- und Lichtvorschau beeinflusst die Beleuchtung im Viewport. STL speichert reine Geometrie.
-- **Aufteilung im Quellcode**. `core` enthält das Dokument, `io` lädt und speichert, `appearance` definiert Oberfläche und Licht, `viewport` verwaltet GPU-Ressourcen, Kameras und Navigation, `app` das Fenster und die Palette.
+Detection uses 3D triangles and checks depth boundaries in both directions along all three axes. A missed face can be included when all three edge neighbors are selected and the depth checks support it. On a fused mesh, anatomical boundaries are estimates. The concave-edge weighting draws on [Golovinskiy and Funkhouser](https://www.cs.princeton.edu/~funk/sigasia08.pdf).
 
-Die beiden abgenommenen [Viewport-Ansichten](design/viewport-konzept.png) und die [Darstellungspalette](design/darstellung-konzept.png) liegen als Bildreferenz bei.
+### Cut, transform and inspect
 
-## Native Builds
+Choose **Cut → Separate Selection** to make the selected faces and the remainder separate objects. The three shoulder-plate tiles apply to both sides. **Open** leaves exposed boundaries. **Follow Shape** caps a spatial rim. **Flat Fill** creates a planar cap and bridges an uneven rim to it. Hover over a tile for details.
 
-Aus dem Projektstamm mit CMake ab 3.24, Ninja, einem C++20-Compiler und Qt **6.10.2** bauen. Benötigt werden Widgets, Gui einschließlich der privaten QRhi-Header, Concurrent, der Qt-Shadercompiler `qsb` und für die Tests Qt Test. Bei einem Qt-SDK außerhalb der Systempfade dessen Präfix über `CMAKE_PREFIX_PATH` setzen. Unter Ubuntu mit passender Qt-Version heißen die Entwicklungspakete unter anderem `qt6-base-dev`, `qt6-base-private-dev`, `qt6-shader-baker` und `libassimp-dev`.
+Click an **Objects** row to activate it, hover to see its outline in every view, and scroll to reach more objects. **Move** uses world-axis arrows, red for X, green for Y and blue for Z. For an axis facing straight into the view, drag its dot vertically. **Rotate** turns the object around its center using rings. **Scale** uses colored cubes for single axes and a white center grip for uniform scaling. Drag the center toward the upper right to enlarge or lower left to shrink. Release to record the transform, or press Esc during the drag to cancel. All three tools work in each pane.
 
-| System | Configure-/Build-Preset | Ergebnis |
-|---|---|---|
+Expand **Properties** under the viewport for the active object's name, world-space bounding-box center, dimensions, rotation, unique vertex positions, triangle count, material and source. It shows lengths in centimeters when the object's extent reaches 100 mm. Properties update during transforms.
+
+History covers confirmed selections, cuts, object transforms, shaders, lighting, wireframe and base color. Each open document holds up to 4,096 steps with roughly 512 MiB budgeted for older states. Large mesh edits can evict earlier steps. Editing after Undo starts a new branch of history. Opening a model starts a new history.
+
+## Files and appearance
+
+SimpleCut imports static meshes, evaluates scene instances and their world transforms, and works internally in millimeters. glTF uses meters, FBX uses its scene units and 3MF declares its units. Unitless STL, OBJ and PLY coordinates are interpreted as millimeters. Keep external BIN buffers with incoming glTF files.
+
+| Format | Export behavior |
+| --- | --- |
+| STL | Reads ASCII or binary STL and writes binary triangles in model coordinates. |
+| OBJ | Preserves polygons and writes normals. Diffuse OBJ/MTL colors are supported. The base color applies to parts without material. Distribute the generated MTL alongside the OBJ. |
+| PLY | Writes a binary polygon mesh in model coordinates, combining the parts and storing material or base colors per vertex. |
+| glTF 2.0 / GLB | Writes named, triangulated parts with normals and material colors. Both variants embed exported geometry. |
+| 3MF | Writes named build objects in millimeters with assigned colors. Open surfaces are preserved. |
+| FBX | Writes a binary scene with static meshes, object boundaries and diffuse material colors. |
+| BLEND | Reads the active scene and writes editable meshes and materials using Blender 4.2 or later. Set `SIMPLECUT_BLENDER` to override discovery via PATH or the Windows and macOS installation folders. |
+
+Choose **Export** for the entire model, current confirmed selection or **Single Collection**. **Export Collection** opens the format, destination and file preview directly. Collection files follow `SourceName.ObjectName.extension` and retain each object's edited placement. The format determines the extension, unit conversion and target axes.
+
+The sphere button offers Clay, Plastic, Metal, Porcelain, Rubber and Hologram shaders and five light setups. Either group can be turned **Off**. Preview spheres share the GPU shading function. **Wireframe** shows source polygon edges. The base color resets on opening a model. Existing materials take priority. Viewport lighting, shaders and wireframe affect the preview only.
+
+The source is organized into `core` for the document, `io` for codecs, `selection` for face recognition, `edit` for mesh operations and history, `appearance` for shaders and light, `viewport` for rendering and navigation, and `app` for the window and controls. [Viewport concept](design/viewport-konzept.png) · [Appearance concept](design/darstellung-konzept.png)
+
+## Native builds
+
+From the project root, use CMake 3.24 or later, Ninja, a C++20 compiler and Qt **6.10.2**. Install Widgets, Gui and its private QRhi headers, Concurrent, Qt Test and the `qsb` shader compiler. Set `CMAKE_PREFIX_PATH` for a custom Qt SDK. On Ubuntu with a matching Qt version, packages include `qt6-base-dev`, `qt6-base-private-dev`, `qt6-shader-baker` and `libassimp-dev`.
+
+| Host | Preset | Installed app |
+| --- | --- | --- |
 | Linux | `linux` | `dist/linux/bin/SimpleCut` |
-| Windows mit MSVC-Entwicklerkonsole | `windows` | `dist/windows/bin/SimpleCut.exe` mit Qt-Laufzeit |
-| macOS mit Xcode Command Line Tools | `macos` | `dist/macos/SimpleCut.app` mit Qt-Frameworks |
+| Windows (MSVC developer shell) | `windows` | `dist/windows/bin/SimpleCut.exe` with Qt runtime |
+| macOS (Xcode Command Line Tools) | `macos` | `dist/macos/SimpleCut.app` with Qt frameworks |
 
 ```sh
 cmake --preset linux
@@ -98,40 +95,40 @@ ctest --preset linux
 cmake --install build/linux
 ```
 
-Für Windows beziehungsweise macOS in allen vier Befehlen den entsprechenden Preset-Namen einsetzen. Linux verwendet standardmäßig das installierte Assimp. Mit `-DSIMPLECUT_BUILD_ASSIMP=ON` beim Konfigurieren baut CMake das festgelegte Assimp 6.0.4 mit den Readern für OBJ, STL, PLY und 3MF sowie den Modulen für FBX und glTF aus dem Quellcode. Eine separat installierte Assimp-Bibliothek muss die FBX- und glTF-2-Exporter enthalten. Windows und macOS verwenden diese Option standardmäßig. Ein vorhandener Quellbaum kann mit `-DFETCHCONTENT_SOURCE_DIR_ASSIMP=/pfad/zu/assimp` angegeben werden. Für das Bündeln einer nativen Linux-Qt-Laufzeit zusätzlich `-DSIMPLECUT_BUNDLE_LINUX_QT=ON` setzen.
+Replace `linux` with the corresponding preset in all four commands on Windows or macOS. Linux uses system Assimp by default. Configure with `-DSIMPLECUT_BUILD_ASSIMP=ON` to build pinned Assimp 6.0.4 with the OBJ, STL, PLY, 3MF, FBX and glTF modules. Windows and macOS use this by default. A separate Assimp installation must include the FBX and glTF 2 exporters. Point to an existing source checkout with `-DFETCHCONTENT_SOURCE_DIR_ASSIMP=/path/to/assimp`. To bundle native Linux Qt libraries, set `-DSIMPLECUT_BUNDLE_LINUX_QT=ON`.
 
-Der Test `export_formats` wandelt ein Beispiel mit zwei Modellteilen zwischen allen verfügbaren Import- und Exportformaten um und liest jedes Ergebnis erneut ein. Mit lokalem Blender deckt er alle 64 Kombinationen ab. Er prüft zusätzlich eine glTF-Instanz mit Spiegelung und eine 3MF-Baugruppe in Zoll. Über `SIMPLECUT_TEST_LARGE_MODELS` lassen sich eigene große Dateien für den Ladeanzeigetest angeben, unter Linux mit Doppelpunkt und unter Windows mit Semikolon als Pfadtrenner. Für diesen zusätzlichen Test bei Bedarf das CTest-Zeitlimit erhöhen.
+The `export_formats` test converts a two-part sample across all available format pairs and reopens each result. With local Blender it exercises 64 combinations. It also checks a mirrored glTF instance and a 3MF assembly in inches. Set `SIMPLECUT_TEST_LARGE_MODELS` to additional large files for the loading-overlay test. Separate paths with colons on Linux or semicolons on Windows and extend the CTest timeout as needed.
 
-Die Grafiktests benötigen eine Anzeige. Unter Linux funktioniert auch `xvfb-run -a -s "-screen 0 1600x1100x24" ctest --preset linux`. Der [Build-Workflow](../.github/workflows/desktop.yml) baut, testet und archiviert jede Plattform auf einem nativen Runner.
+Graphics tests require a display. On Linux, run `xvfb-run -a -s "-screen 0 1600x1100x24" ctest --preset linux` for a virtual display. The [desktop workflow](../.github/workflows/desktop.yml) builds, tests and archives each platform on a native runner.
 
-## Cross-Builds von Linux
+## Cross-compiling from Linux
 
-Für beide Ziele werden die ausführbaren **Linux-Hostwerkzeuge** und ein **Qt-SDK der Zielplattform** in Version 6.10.2 benötigt. Das Projekt erzeugt die Shaderpakete für GLSL, HLSL und Metal auf dem Host. Bei separat installiertem Shadercompiler dessen Pfad als `-DSIMPLECUT_QSB=/pfad/zu/qsb` angeben.
+Both targets require executable Linux host tools and a target Qt SDK, each at version 6.10.2. Shader packages for GLSL, HLSL and Metal are generated on the host. Set `-DSIMPLECUT_QSB=/path/to/qsb` if the shader compiler is installed separately.
 
-**Windows x86-64** benötigt MinGW-w64 GCC/G++ mit POSIX-Threads, Windres und das Qt-MinGW-SDK derselben Architektur.
+**Windows x86-64** requires MinGW-w64 GCC/G++ with POSIX threads, Windres and the matching Qt MinGW SDK.
 
 ```sh
 export QT_HOST_PATH=/usr
-export QT_TARGET_PATH=/pfad/zum/Qt-6.10.2-MinGW-SDK
+export QT_TARGET_PATH=/path/to/Qt-6.10.2-MinGW-SDK
 cmake --preset linux-windows
 cmake --build --preset linux-windows
 cmake --install build/linux-windows
 ```
 
-Der installierte Ordner `dist/linux-windows/bin` enthält die EXE, Qt-DLLs, das Windows-Plattformplugin und die MinGW-Laufzeit. Den ganzen Ordner übertragen.
+Distribute the whole `dist/linux-windows/bin` folder. It contains the executable, Qt DLLs, Windows platform plugin and MinGW runtime.
 
-**macOS** benötigt ein bereits eingerichtetes osxcross mit Apple-SDK sowie ein zur Architektur passendes Qt-macOS-SDK. Die Architektur und die konkreten Compilerpfade kommen aus diesem osxcross-Setup.
+**macOS** requires a configured osxcross toolchain, an Apple SDK and a Qt macOS SDK for the selected architecture.
 
 ```sh
 export QT_HOST_PATH=/usr
-export QT_TARGET_PATH=/pfad/zum/Qt-6.10.2-macOS-SDK
-export MACOS_SDK=/pfad/zum/MacOSX.sdk
+export QT_TARGET_PATH=/path/to/Qt-6.10.2-macOS-SDK
+export MACOS_SDK=/path/to/MacOSX.sdk
 export MACOS_ARCH=arm64
-export OSXCROSS_CC=/pfad/zum/osxcross-clang
-export OSXCROSS_CXX=/pfad/zum/osxcross-clang++
+export OSXCROSS_CC=/path/to/osxcross-clang
+export OSXCROSS_CXX=/path/to/osxcross-clang++
 cmake --preset linux-macos
 cmake --build --preset linux-macos
 cmake --install build/linux-macos
 ```
 
-Das Cross-Ziel erstellt das App-Bundle für das gewählte SDK. Für ein eigenständig verteilbares Bundle mit eingebetteten Qt-Frameworks ist der native macOS-Installationsschritt vorgesehen. Der Mac-Build und der Betrieb auf macOS wurden auf diesem Linux-Rechner mangels Apple-SDK und Mac-Laufzeit nicht verifiziert.
+The cross target creates an app bundle for the selected SDK. Use the native macOS installation step to embed Qt frameworks for distribution. The macOS build and runtime have not been verified on this Linux machine.
