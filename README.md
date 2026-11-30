@@ -43,7 +43,7 @@ The **Objects** list now contains the body and the shoulder plate. Hover over a 
 
 ![The detached shoulder plate moved to the side of the body](docs/bilder/schulterplatte-verschoben.png)
 
-**Ctrl + Z** undoes a step and **Ctrl + Y** redoes it. To refine the original face selection, undo the move and then the cut. History holds up to 4,096 steps per open document, subject to a memory budget for large mesh edits.
+Use the **Undo** and **Redo** arrows after **Export Collection**, or press **Ctrl + Z** and **Ctrl + Y**. To refine the original face selection, undo the move and then the cut. History holds up to 4,096 steps per open document, subject to a memory budget for large mesh edits.
 
 ## Select one side of a line
 
@@ -60,7 +60,8 @@ The plane classifies whole triangles by their centers, including hidden faces an
 ## Other desktop tools
 
 - **Navigation and Quad View.** Drag with the middle mouse button to orbit the free camera. Hold **Shift** and middle-drag to pan. The wheel zooms outside part selection. Click **Quad View** or press **Ctrl + Alt + Q** for four views. Object edits appear in every pane. [Navigation bindings and profile](desktop/README.md#controls)
-- Drag the divider at the inner edge of either sidebar to adjust its width in Single or Quad View.
+- Drag the inner edge of either sidebar to resize it in Single or Quad View. The arrows in **Tools** and **Objects** collapse the sidebars and restore their widths. Click **Properties** to collapse or expand the bottom panel.
+- The clock before **Open** lists the last 12 successfully opened models, most recent first. Choose a filename to reopen it.
 - **Selection Settings.** Choose **Select → Part** and expand **Selection Settings**. Start with **Automatic**. Try **Plates and Edges** for armor, **Narrow Connections** for a neck, **Mesh Island** for a disconnected part and **Concave Seams** for inward folds. **Join Islands** and **Island Gap** help when the helmet and head occupy separate mesh islands. On the example helmet shell, one scroll step grows the proposed selection to the neck. Hover over a tile or comparison image for its explanation. [Illustrated selection settings](docs/bilder/selection-settings.png)
 - **Rotate and Scale.** Drag a colored ring to rotate around the object's center. Drag a square handle to scale along one world axis, or the white center handle to scale uniformly. All three transform tools use the same axis colors and work in the orthographic panes. [Move](docs/bilder/bewegen-quad.png) · [Rotate](docs/bilder/drehen-quad.png) · [Scale](docs/bilder/skalieren-quad.png)
 - **Objects and Properties.** Scroll the object list with the wheel. Expand **Properties** below the viewport to see the name, position, dimensions, rotation, vertex and triangle counts, material and source file. SimpleCut treats one unit in a unitless STL, OBJ or PLY file as one millimeter. [Example properties](docs/bilder/eigenschaften.png)

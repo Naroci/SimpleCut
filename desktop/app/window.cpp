@@ -26,6 +26,9 @@
 #include <QIconEngine>
 #include <QLabel>
 #include <QMessageBox>
+#include <QMenu>
+#include <QSettings>
+#include <QDir>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
@@ -38,13 +41,14 @@
 
 namespace sc {
 namespace {
-enum class Glyph { Cube, Folder, Minus, Max, Close, Sphere, Export, Collection, Adjust, Pointer, Scissors, Move, Rotate, Scale, Object };
+enum class Glyph { Cube, Folder, Minus, Max, Close, Sphere, Export, Collection, Clock, Undo, Redo, Pointer, Scissors, Move, Rotate, Scale, Object };
 class Icon final : public QIconEngine {
 public:
     explicit Icon(Glyph glyph) : glyph(glyph) {}
     QIconEngine *clone() const override { return new Icon(glyph); }
-    void paint(QPainter *p,const QRect &r,QIcon::Mode,QIcon::State) override {
+    void paint(QPainter *p,const QRect &r,QIcon::Mode mode,QIcon::State) override {
         p->save(); p->setRenderHint(QPainter::Antialiasing);
+        if(mode==QIcon::Disabled) p->setOpacity(.35);
         p->translate(r.topLeft()); p->scale(r.width()/32.,r.height()/32.);
         p->setPen(QPen(glyph==Glyph::Cube ? QColor("#198dff") : QColor("#f4f4f4"),2,
                        Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
@@ -72,11 +76,14 @@ public:
             line({{2,12},{12,7},{22,12},{12,17},{2,12}});
             line({{2,17},{12,22},{21,17}}); line({{2,22},{12,27},{20,23}});
             line({{27,22},{27,6}}); line({{23,10},{27,6},{31,10}}); break;
-        case Glyph::Adjust:
-            for(auto [y,x]:{std::pair{8,14},std::pair{16,7},std::pair{24,12}}) {
-                line({{2.,double(y)},{20.,double(y)}}); p->setBrush(QColor("#292a2c")); p->drawEllipse(QPointF(x,y),2.3,2.3);
-            }
-            line({{23,13},{27,17},{31,13}}); break;
+        case Glyph::Clock:
+            p->drawEllipse(QRectF(3,3,26,26)); line({{16,7},{16,16},{22,20}}); break;
+        case Glyph::Redo:
+        case Glyph::Undo: {
+            if(glyph==Glyph::Redo) {p->translate(32,0); p->scale(-1,1);}
+            QPainterPath arc; arc.moveTo(27,25); arc.cubicTo(27,16,23,13,16,13); arc.lineTo(5,13);
+            p->drawPath(arc); line({{12,6},{5,13},{12,20}}); break;
+        }
         case Glyph::Object:
             line({{16,3},{28,9},{28,23},{16,29},{4,23},{4,9},{16,3}});
             line({{4,9},{16,15},{28,9}}); line({{16,15},{16,29}}); break;
@@ -127,6 +134,18 @@ public:
 protected:
     QSplitterHandle *createHandle() override { return new PanelDivider(orientation(),this); }
 };
+QSettings modelSettings() {
+    return QSettings(QSettings::IniFormat,QSettings::UserScope,"SimpleCut","SimpleCut");
+}
+void rememberModel(const QString &path) {
+    if(path.startsWith(":/")) return;
+    auto settings=modelSettings();
+    auto paths=settings.value("files/recent").toStringList();
+    const auto file=QFileInfo(path).absoluteFilePath();
+    paths.removeAll(file); paths.prepend(file);
+    while(paths.size()>12) paths.removeLast();
+    settings.setValue("files/recent",paths);
+}
 struct LoadResult { std::shared_ptr<Model> model; std::shared_ptr<MeshSelection> topology; QString error; };
 }
 Window::Window() {
@@ -154,6 +173,28 @@ Window::Window() {
 
     auto *bar=new QWidget; bar->setObjectName("bar"); bar->setFixedHeight(63);
     auto *row=new QHBoxLayout(bar); row->setContentsMargins(21,0,19,0); row->setSpacing(0);
+    auto *recent=new QToolButton; recent->setObjectName("recentModels"); recent->setIcon(icon(Glyph::Clock));
+    recent->setIconSize({22,22}); recent->setFixedSize(43,34); recent->setToolTip("Recent Models");
+    recent->setAccessibleName("Recent Models"); recent->setPopupMode(QToolButton::InstantPopup);
+    auto *menu=new QMenu(recent); menu->setObjectName("recentMenu"); menu->setToolTipsVisible(true);
+    recent->setMenu(menu); row->addWidget(recent); row->addSpacing(6);
+    connect(menu,&QMenu::aboutToShow,this,[this,menu]{
+        menu->clear(); menu->addSection("Recent Models");
+        const auto paths=modelSettings().value("files/recent").toStringList();
+        if(paths.isEmpty()) menu->addAction("No recent models")->setEnabled(false);
+        QHash<QString,int> names;
+        for(const auto &path:paths) ++names[QFileInfo(path).fileName()];
+        for(const auto &path:paths) {
+            const QFileInfo file(path);
+            QString text=names.value(file.fileName())>1 ? QDir::toNativeSeparators(path) : file.fileName();
+            auto *entry=menu->addAction(text.replace("&","&&"));
+            entry->setData(path); entry->setToolTip(QDir::toNativeSeparators(path));
+            entry->setEnabled(!busy && file.isFile());
+        }
+    });
+    connect(menu,&QMenu::triggered,this,[this](QAction *entry){
+        if(entry->data().isValid()) openPath(entry->data().toString());
+    });
     auto *open=new QPushButton(icon(Glyph::Folder)," Open"); open->setObjectName("open");
     open->setIconSize({32,32}); row->addWidget(open);
     connect(open,&QPushButton::clicked,this,&Window::chooseFile);
@@ -169,6 +210,17 @@ Window::Window() {
     collectionButton->setIconSize({24,24});
     row->addWidget(collectionButton);
     connect(collectionButton,&QPushButton::clicked,this,[this]{exportFile(true);});
+    auto historyButton=[&](Glyph glyph,const QString &name,int direction,const QString &shortcut) {
+        auto *button=new QPushButton(icon(glyph),{});
+        button->setObjectName(name.toLower()+"Button"); button->setAccessibleName(name);
+        button->setToolTip(name+" ("+shortcut+")"); button->setIconSize({20,20});
+        button->setFixedSize(32,33); row->addSpacing(4); row->addWidget(button);
+        connect(button,&QPushButton::clicked,this,[this,direction]{stepHistory(direction);});
+        return button;
+    };
+    undoButton=historyButton(Glyph::Undo,"Undo",-1,"Ctrl+Z");
+    redoButton=historyButton(Glyph::Redo,"Redo",1,"Ctrl+Y");
+    updateHistoryButtons();
     row->addSpacing(22); auto *divider=new QWidget; divider->setFixedSize(1,26); divider->setObjectName("separator");
     row->addWidget(divider); row->addSpacing(21);
     filename=new QLabel; filename->setMinimumWidth(0); filename->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
@@ -221,12 +273,46 @@ Window::Window() {
     });
     auto *browser=new QWidget; browser->setObjectName("objectBrowser"); browser->setMinimumWidth(85);
     auto *listLayout=new QVBoxLayout(browser); listLayout->setSpacing(2); listLayout->setContentsMargins(5,5,4,5);
-    auto *heading=new QLabel("Objects"); heading->setObjectName("objectHeading"); listLayout->addWidget(heading);
+
     objects=new QListWidget; objects->setObjectName("objects"); objects->setMouseTracking(true);
     objects->setIconSize({16,16}); objects->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     objects->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     listLayout->addWidget(objects); work->addWidget(browser);
     work->setStretchFactor(1,1); work->setSizes({59,802,181});
+    auto panelHeader=[this,work](int index,QVBoxLayout *layout,const QString &name,QList<QWidget*> contents) {
+        QWidget *panel=work->widget(index);
+        auto *header=new QHBoxLayout; header->setContentsMargins(0,0,0,0); header->setSpacing(3);
+        auto *label=new QLabel(name); label->setObjectName("panelHeading");
+        label->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        auto *toggle=new QToolButton; toggle->setObjectName(name.toLower()+"PanelToggle");
+        toggle->setCheckable(true); toggle->setChecked(true); toggle->setFixedSize(20,24);
+        const bool left=index==0;
+        toggle->setArrowType(left?Qt::LeftArrow:Qt::RightArrow);
+        toggle->setToolTip("Collapse "+name); toggle->setAccessibleName(toggle->toolTip());
+        if(left) header->addWidget(toggle);
+        header->addWidget(label,1); if(!left) header->addWidget(toggle);
+        layout->insertLayout(0,header);
+        connect(toggle,&QToolButton::toggled,this,
+            [=,this,savedWidth=panel->minimumWidth(),minimum=panel->minimumWidth()](bool expanded) mutable {
+                auto sizes=work->sizes();
+                if(!expanded) savedWidth=sizes[index];
+                label->setVisible(expanded);
+                for(auto *child:contents) child->setVisible(expanded);
+                panel->setMaximumWidth(expanded?QWIDGETSIZE_MAX:30);
+                panel->setMinimumWidth(expanded?minimum:30);
+                int newWidth=expanded ? savedWidth : 30;
+                sizes[1]+=sizes[index]-newWidth; sizes[index]=newWidth;
+                work->setSizes(sizes); work->handle(left?1:2)->setEnabled(expanded);
+                toggle->setArrowType(expanded==left?Qt::LeftArrow:Qt::RightArrow);
+                toggle->setToolTip((expanded?"Collapse ":"Expand ")+name); toggle->setAccessibleName(toggle->toolTip());
+                if(!left && !expanded) viewport->hoverObject(-1);
+            });
+        return toggle;
+    };
+    auto *toolsToggle=panelHeader(0,tools,"Tools",{select,cut,move,rotate,scaleTool});
+    panelHeader(2,listLayout,"Objects",{objects});
+    listLayout->setStretch(1,1);
+    listLayout->addStretch(0);
     objects->viewport()->installEventFilter(this);
     connect(objects,&QListWidget::itemClicked,this,[this](QListWidgetItem *item){viewport->selectObject(objects->row(item)); executeCut->setEnabled(viewport->canCut());});
     connect(objects,&QListWidget::itemActivated,this,[this](QListWidgetItem *item){viewport->selectObject(objects->row(item)); executeCut->setEnabled(viewport->canCut());});
@@ -236,7 +322,7 @@ Window::Window() {
         if(busy || applyingHistory || history.empty()) return;
         auto state=history.current();
         state.selection=viewport->selectionBookmark();
-        history.push(std::move(state));
+        history.push(std::move(state)); updateHistoryButtons();
         executeCut->setEnabled(viewport->canCut());
     });
     auto *cutPanel=new QFrame(viewport); cutPanel->setObjectName("cutPanel"); cutPanel->hide();
@@ -306,7 +392,7 @@ Window::Window() {
     adjust->setToolTip("Show or hide part detection settings"); methodLayout->addWidget(adjust);
     auto *fine=new SelectionPanel(methodPanel->widget()); methodLayout->addWidget(fine);
     auto syncMethod=[=]{
-        const bool on=select->isChecked(),line=method->group->checkedId()==1;
+        const bool on=select->isChecked() && toolsToggle->isChecked(),line=method->group->checkedId()==1;
         adjust->setVisible(!line);
         adjust->setArrowType(adjust->isChecked()?Qt::DownArrow:Qt::RightArrow);
         fine->setVisible(!line && adjust->isChecked());
@@ -321,6 +407,10 @@ Window::Window() {
         viewport->setLineSelection(id==1); syncMethod(); viewport->setFocus();
     });
     connect(adjust,&QToolButton::toggled,this,syncMethod);
+    connect(toolsToggle,&QToolButton::toggled,this,[=,this](bool expanded){
+        syncMethod(); cutPanel->setVisible(expanded && cut->isChecked());
+        if(cutPanel->isVisible()) placeCutPanel();
+    });
     connect(fine,&SelectionPanel::changed,this,[this,fine]{viewport->setSelectionOptions(fine->options());});
     palette=new AppearancePalette(viewport);
     connect(palette,&AppearancePalette::changed,this,[this]{
@@ -329,7 +419,7 @@ Window::Window() {
         if(!busy && !applyingHistory && !history.empty()) {
             auto state=history.current();
             state.appearance=palette->settings();
-            history.push(std::move(state));
+            history.push(std::move(state)); updateHistoryButtons();
         }
     });
     connect(appearanceButton,&QPushButton::toggled,this,[this](bool open){
@@ -369,7 +459,11 @@ Window::Window() {
         QToolButton#selectionTool:hover,QToolButton#cutTool:hover,QToolButton#moveTool:hover,QToolButton#rotateTool:hover,QToolButton#scaleTool:hover {background:#35383b;}
         QToolButton#selectionTool:checked,QToolButton#cutTool:checked,QToolButton#moveTool:checked,QToolButton#rotateTool:checked,QToolButton#scaleTool:checked {background:#087afa; border-color:#3895ff;}
         QWidget#objectBrowser {background:#242528;border-left:1px solid #505357;}
-        QLabel#objectHeading {font:14px Arial;padding:6px;color:#d9dcdf;}
+        QLabel#panelHeading {font:13px Arial;color:#d9dcdf;}
+        QToolButton#toolsPanelToggle,QToolButton#objectsPanelToggle,QToolButton#recentModels,QPushButton#undoButton,QPushButton#redoButton {color:#ededee;background:#292a2d;border:1px solid #53565a;border-radius:4px;}
+        QMenu#recentMenu {background:#27282b;color:#eeeeef;border:1px solid #62656a;}
+        QMenu#recentMenu::item:selected {background:#344e67;}
+        QMenu#recentMenu::item:disabled {color:#898b90;}
         QListWidget#objects {background:transparent;border:0;color:#d8dade;font:12px Arial;outline:0;}
         QListWidget#objects::item {height:27px;padding-left:4px;}
         QListWidget#objects::item:hover {background:#393c40;}
@@ -408,7 +502,8 @@ void Window::placePalette() {
 }
 void Window::resizeEvent(QResizeEvent *e) {
     QWidget::resizeEvent(e);
-    if(collectionButton) collectionButton->setText(width()<900 ? QString() : QStringLiteral(" Export Collection"));
+    if(collectionButton) collectionButton->setText(width()<990 ? QString() : QStringLiteral(" Export Collection"));
+    if(single && quad) {single->setFixedWidth(width()<850?62:100); quad->setFixedWidth(width()<850?81:108);}
     placePalette();
     if (isMaximized()) { clearMask(); return; }
     QPainterPath shape; shape.addRoundedRect(QRectF(rect()),9,9);
@@ -475,7 +570,7 @@ void Window::restoreState(int index) {
     viewport->setAppearance(target.appearance);
     properties->setBaseColor(target.appearance.baseColor);
     executeCut->setEnabled(viewport->canCut());
-    history.seek(index);
+    history.seek(index); updateHistoryButtons();
     applyingHistory=false;
 }
 
@@ -531,7 +626,14 @@ void Window::editModel(std::function<GeometryEdit()> operation,int historyIndex)
         catch(const std::exception &e) {return Edited{{GeometryPose{},nullptr,-1},{},QString::fromUtf8(e.what())};}
     }));
 }
-void Window::setBusy(bool value) { busy=value; viewport->setEnabled(!value); objects->setEnabled(!value); setCursor(value?Qt::WaitCursor:Qt::ArrowCursor); }
+void Window::updateHistoryButtons() {
+    undoButton->setEnabled(!busy && !history.empty() && history.index()>0);
+    redoButton->setEnabled(!busy && !history.empty() && history.index()<history.last());
+}
+void Window::setBusy(bool value) {
+    busy=value; viewport->setEnabled(!value); objects->setEnabled(!value);
+    setCursor(value?Qt::WaitCursor:Qt::ArrowCursor); updateHistoryButtons();
+}
 void Window::chooseFile() {
     if (busy) return;
     auto path=QFileDialog::getOpenFileName(this,"Open Model",{}, modelOpenFilter());
@@ -546,7 +648,7 @@ void Window::openPath(const QString &path) {
     connect(job,&QFutureWatcher<LoadResult>::finished,this,[this,job,path]{
         auto result=job->result(); job->deleteLater();
         if (!result.model) { loading->finish(); setBusy(false); QMessageBox::warning(this,"Open",result.error); return; }
-        model=std::move(result.model); currentPath=path;
+        model=std::move(result.model); currentPath=path; rememberModel(path);
         filename->setText(QFileInfo(path).fileName()); filename->setToolTip(filename->text());
         palette->resetBase(std::ranges::any_of(model->parts,[](const Part &p){return !p.materialColor;}));
         loading->awaitFrame();

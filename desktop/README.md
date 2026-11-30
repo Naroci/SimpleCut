@@ -18,7 +18,9 @@ SimpleCut is a C++20 desktop model editor built with Qt 6.10.2 Widgets, QRhi and
 | Select part | Activate **Select**, hover, adjust with the wheel and left-click. |
 | Add faces | Hold Shift, adjust the green preview with the wheel, then Shift + left-click. |
 | Remove faces | Hold Ctrl + Shift, adjust the red preview with the wheel, then Ctrl + Shift + left-click. |
-| Undo / redo | Ctrl + Z / Ctrl + Y. Ctrl + Shift + Z also redoes. |
+| Undo / redo | Click the arrows after **Export Collection**, or use Ctrl + Z / Ctrl + Y. Ctrl + Shift + Z also redoes. |
+| Recent models | Click the clock before **Open** to reopen a recently imported file. |
+| Workspace panels | Drag a sidebar divider to resize it. Click the arrow inside **Tools**, **Objects** or **Properties** to collapse or expand that panel. |
 | Export | **Export**, Ctrl + S or the platform Save As shortcut. On macOS use ⌘S. |
 | Appearance palette | Sphere button beside **Single**. Esc closes the palette. |
 

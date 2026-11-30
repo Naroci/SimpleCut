@@ -29,11 +29,13 @@ private:
     AppearancePalette *palette=nullptr;
     QPushButton *collectionButton=nullptr;
     QPushButton *appearanceButton=nullptr;
+    QPushButton *undoButton=nullptr,*redoButton=nullptr;
+    void updateHistoryButtons();
     void placePalette();
     void placeCutPanel();
     QWidget *titleBar;
     QLabel *filename;
-    QPushButton *single, *quad;
+    QPushButton *single=nullptr, *quad=nullptr;
     std::shared_ptr<const Model> model;
     QString currentPath;
     bool busy = false;

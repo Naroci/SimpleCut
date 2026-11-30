@@ -18,6 +18,8 @@
 #include <QCheckBox>
 #include <QSlider>
 #include <QSplitter>
+#include <QMenu>
+#include <QSettings>
 #include "app/selection_panel.h"
 #include <QWheelEvent>
 #include <QScreen>
@@ -97,7 +99,64 @@ class ViewTest : public QObject {
         QVERIFY(view->confirmedFaces().size()>reduced);
         view->setSelectionTool(false);
     }
+    QTemporaryDir settingsDir;
 private slots:
+    void initTestCase() {
+        QVERIFY(settingsDir.isValid());
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,settingsDir.path());
+    }
+
+    void workspaceControls() {
+        sc::Window window;
+        window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *splitter=window.findChild<QSplitter*>("workspaceSplitter");
+        auto *view=window.findChild<sc::Viewport*>();
+        auto *left=window.findChild<QToolButton*>("toolsPanelToggle");
+        auto *right=window.findChild<QToolButton*>("objectsPanelToggle");
+        auto *properties=window.findChild<QToolButton*>("propertiesToggle");
+        auto *recent=window.findChild<QToolButton*>("recentModels");
+        auto *undo=window.findChild<QPushButton*>("undoButton");
+        auto *redo=window.findChild<QPushButton*>("redoButton");
+        QVERIFY(recent->x()<window.findChild<QPushButton*>("open")->x());
+        for(bool quad:{false,true}) {
+            view->setQuad(quad); splitter->setSizes({125,650,250});
+            auto sizes=splitter->sizes();
+            QTest::mouseClick(left,Qt::LeftButton); QTest::mouseClick(right,Qt::LeftButton);
+            QVERIFY(splitter->sizes()[1]>sizes[1]);
+            QVERIFY(!window.findChild<QListWidget*>("objects")->isVisible());
+            QApplication::processEvents();
+            const int height=view->height();
+            QTest::mouseClick(properties,Qt::LeftButton);
+            QVERIFY(!properties->isChecked());
+            QTRY_VERIFY(view->height()>height);
+            QTest::mouseClick(properties,Qt::LeftButton);
+            QTest::mouseClick(right,Qt::LeftButton); QTest::mouseClick(left,Qt::LeftButton);
+            QCOMPARE(splitter->sizes(),sizes);
+        }
+        QTemporaryDir files;
+        auto open=[&](const QString &name) {
+            QFile file(files.filePath(name+".obj")); QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"); file.close();
+            window.openPath(file.fileName()); QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
+        };
+        open("first"); open("second");
+        QVERIFY(!undo->isEnabled() && !redo->isEnabled());
+        view->selectObject(0); QVERIFY(undo->isEnabled());
+        QTest::mouseClick(undo,Qt::LeftButton); QVERIFY(view->confirmedFaces().empty());
+        QVERIFY(redo->isEnabled()); QTest::mouseClick(redo,Qt::LeftButton);
+        QCOMPARE(view->confirmedFaces().size(),1U);
+        sc::Window next;
+        auto *menu=next.findChild<QMenu*>("recentMenu");
+        menu->popup(QPoint(10,10));
+        QCOMPARE(menu->actions()[1]->data().toString(),files.filePath("second.obj"));
+        QCOMPARE(menu->actions()[2]->data().toString(),files.filePath("first.obj"));
+        menu->actions()[2]->trigger(); menu->hide();
+        auto *newView=next.findChild<sc::Viewport*>();
+        QTRY_VERIFY_WITH_TIMEOUT(newView->isEnabled(),20000);
+        menu->popup(QPoint(10,10));
+        QCOMPARE(menu->actions()[1]->data().toString(),files.filePath("first.obj")); menu->hide();
+    }
+
     void blenderCameraReference() {
         // Blender 5.0.1, 1050px wide region. Measured with the actual user's keymap.
         sc::Navigation nav;
@@ -641,8 +700,10 @@ private slots:
         auto *flyout=window.findChild<sc::PreviewPanel*>("methodPanel");
         QVERIFY(flyout->isAncestorOf(panel) && flyout->isAncestorOf(settings));
         const auto capture=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
-        if(!capture.isEmpty())
+        if(!capture.isEmpty()) {
+            panel->findChild<QPushButton*>("selectionReset")->click();
             QVERIFY(flyout->widget()->grab().save(QDir(capture).filePath("selection-settings.png")));
+        }
         QCOMPARE(flyout->horizontalScrollBar()->maximum(),0);
         auto *splitter=window.findChild<QSplitter*>("workspaceSplitter");
         const auto sizes=splitter->sizes();
@@ -654,6 +715,7 @@ private slots:
         flyout->ensureWidgetVisible(reset,0,0); QApplication::processEvents();
         QVERIFY(flyout->viewport()->rect().contains(reset->mapTo(flyout->viewport(),reset->rect().center())));
         QTest::mouseClick(reset,Qt::LeftButton); QCOMPARE(panel->options().mode,sc::DetectionMode::Automatic);
+        flyout->ensureWidgetVisible(settings,0,0); QApplication::processEvents();
         QTest::mouseClick(settings,Qt::LeftButton); QVERIFY(!panel->isVisible());
     }
     void lineHalfInEveryPane() {
