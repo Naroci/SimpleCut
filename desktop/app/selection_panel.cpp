@@ -7,17 +7,10 @@
 #include <QVBoxLayout>
 
 namespace sc {
-SelectionPanel::SelectionPanel(QWidget *parent):PreviewPanel(parent) {
+SelectionPanel::SelectionPanel(QWidget *parent):QWidget(parent) {
     setObjectName("selectionPanel");
-    auto *content=widget(); content->setObjectName("settingsBody");
-    auto *body=new QVBoxLayout(content);
-    body->setContentsMargins(10,8,10,8); body->setSpacing(5);
-    auto *header=new QHBoxLayout;
-    auto *title=new QLabel("Selection Settings"); title->setObjectName("selectionHeading"); header->addWidget(title);
-    header->addStretch();
-    auto *close=new QPushButton("×"); close->setFixedSize(22,22); close->setObjectName("closeSettings"); close->setAccessibleName("Close Selection Settings");
-    close->setToolTip(close->accessibleName()); header->addWidget(close); body->addLayout(header);
-    connect(close,&QPushButton::clicked,this,&SelectionPanel::closeRequested);
+    auto *body=new QVBoxLayout(this);
+    body->setContentsMargins(0,4,0,0); body->setSpacing(4);
     auto row=[&](QWidget *control,const QString &label,const QString &help){
         control->setToolTip(help); control->setAccessibleDescription(help);
         auto *line=new QHBoxLayout; line->addWidget(control);
@@ -46,11 +39,13 @@ SelectionPanel::SelectionPanel(QWidget *parent):PreviewPanel(parent) {
     addMode(DetectionMode::Bottlenecks,"Narrow Connections","neck","Look for a narrow cross section, such as a neck or wrist.");
     addMode(DetectionMode::Concavities,"Concave Seams","seam","Trace inward folds to find a boundary around the part.");
     body->addWidget(mode);
+    body->addSpacing(10);
     join=new IndicatorCheckBox("Join Islands"); join->setChecked(defaults.joinIslands);
     const QString joinHelp="Scroll up to include nearby matching islands in the selection. Their geometry stays separate.";
     row(join,join->text(),joinHelp);
     auto *islands=illustration("join-islands",{300,52},joinHelp); body->addWidget(islands,0,Qt::AlignHCenter);
     auto slider=[&](QString label,QString help,QString asset,int value){
+        body->addSpacing(10);
         auto *line=new QHBoxLayout;
         auto *picture=illustration(asset,{85,47},help); line->addWidget(picture);
         auto *s=new QSlider(Qt::Horizontal); s->setAccessibleName(label); s->setToolTip(help); s->setRange(0,100); s->setValue(value);
@@ -60,6 +55,7 @@ SelectionPanel::SelectionPanel(QWidget *parent):PreviewPanel(parent) {
     };
     gap=slider("Island Gap","Higher values allow wider gaps relative to the size of the part.","island-gap",defaults.gap);
     edges=slider("Edge Protection","Higher values stop selection growth at sharp edges and keep it closer to a plate's surface.","edge-protection",defaults.edgeProtection);
+    body->addSpacing(8);
     auto *reset=new QPushButton("Restore Defaults"); reset->setObjectName("selectionReset");
     body->addWidget(reset,0,Qt::AlignLeft);
     auto sync=[this]{
@@ -75,21 +71,18 @@ SelectionPanel::SelectionPanel(QWidget *parent):PreviewPanel(parent) {
         sync(); emit changed();
     });
     setStyleSheet(R"(
-        QFrame#selectionPanel {background:#2b2c2f;border:1px solid #75777a;border-radius:6px;}
+        QWidget#selectionPanel {background:transparent;}
         QLabel,QPushButton,QCheckBox {color:#f6f6f6;font:14px Arial,"Liberation Sans",sans-serif;}
-        QLabel#selectionHeading {font-weight:bold;}
         QPushButton {border:1px solid #808184;border-radius:4px;padding:4px 9px;background:#292a2d;}
-        QPushButton#closeSettings {padding:0;}
         QPushButton#selectionInfo {border:1px solid #ddd;border-radius:8px;padding:0;font:bold 12px serif;}
-        QWidget#settingsBody,QScrollArea {background:#2b2c2f;}
         QCheckBox,QSlider {background:transparent;}
         QCheckBox::indicator:checked {background:#087afa;border:1px solid #499bff;border-radius:2px;}
         QCheckBox::indicator:unchecked {background:#28292c;border:1px solid #999;border-radius:2px;}
         QCheckBox::indicator {width:15px;height:15px;}
-        QSlider::groove:horizontal {height:5px;background:#57595e;border-radius:2px;}
+        QSlider::groove:horizontal {height:4px;background:#474a4f;border-radius:2px;}
         QSlider::sub-page:horizontal {background:#087afa;border-radius:2px;}
-        QSlider::handle:horizontal {background:#eee;width:12px;margin:-4px 0;border-radius:6px;}
-        QSlider:disabled::sub-page:horizontal {background:#777;}
+        QSlider::handle:horizontal {background:#087afa;border:1px solid #b0d6ff;width:12px;margin:-5px 0;border-radius:7px;}
+        QSlider::sub-page:horizontal:disabled,QSlider::handle:horizontal:disabled {background:#55585d;border-color:#777;}
     )");
     hide();
 }

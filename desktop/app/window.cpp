@@ -32,6 +32,7 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QShortcut>
+#include <QSplitter>
 #include <QWindow>
 #include <QtConcurrentRun>
 
@@ -109,6 +110,23 @@ private:
     Glyph glyph;
 };
 QIcon icon(Glyph glyph) { return QIcon(new Icon(glyph)); }
+class PanelDivider final : public QSplitterHandle {
+public:
+    using QSplitterHandle::QSplitterHandle;
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.fillRect(rect(),QColor("#333538"));
+        p.setPen(QColor("#94989d"));
+        for(int dy:{-6,0,6}) p.drawPoint(rect().center()+QPoint(0,dy));
+    }
+};
+class PanelSplitter final : public QSplitter {
+public:
+    using QSplitter::QSplitter;
+protected:
+    QSplitterHandle *createHandle() override { return new PanelDivider(orientation(),this); }
+};
 struct LoadResult { std::shared_ptr<Model> model; std::shared_ptr<MeshSelection> topology; QString error; };
 }
 Window::Window() {
@@ -167,23 +185,20 @@ Window::Window() {
     single=modeButton("Single","single"); quad=modeButton("Quad View","quad");
     single->setChecked(true);
     body->addWidget(bar);
-    auto *work=new QHBoxLayout; work->setSpacing(0); body->addLayout(work,1);
-    auto *rail=new QWidget; rail->setObjectName("toolRail"); rail->setFixedWidth(64);
-    auto *tools=new QVBoxLayout(rail); tools->setContentsMargins(5,9,5,0);
+    auto *work=new PanelSplitter(Qt::Horizontal); work->setObjectName("workspaceSplitter");
+    work->setChildrenCollapsible(false); work->setHandleWidth(5); body->addWidget(work,1);
+    auto *rail=new QWidget; rail->setObjectName("toolRail"); rail->setMinimumWidth(59);
+    auto *tools=new QVBoxLayout(rail); tools->setContentsMargins(3,9,3,0);
     auto *select=new QToolButton; select->setObjectName("selectionTool");
     select->setText("Select"); select->setIcon(icon(Glyph::Pointer)); select->setIconSize({24,24});
-    select->setToolButtonStyle(Qt::ToolButtonTextUnderIcon); select->setFixedSize(53,54);
+    select->setToolButtonStyle(Qt::ToolButtonTextUnderIcon); select->setFixedHeight(54); select->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
     select->setCheckable(true); select->setAccessibleName("Select");
     select->setToolTip("Part selection · scroll to adjust the region");
     tools->addWidget(select);
-    auto *adjust=new QToolButton; adjust->setIcon(icon(Glyph::Adjust)); adjust->setIconSize({31,28});
-    adjust->setCheckable(true); adjust->setAccessibleName("Selection Settings"); adjust->setToolTip("Selection Settings");
-    adjust->setObjectName("selectionSettings"); adjust->setFixedSize(53,31); adjust->hide();
-    tools->addWidget(adjust);
     auto toolButton=[&](QString id,QString name,Glyph glyph) {
         auto *b=new QToolButton; b->setObjectName(id); b->setText(name); b->setIcon(icon(glyph));
         b->setIconSize({24,24}); b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-        b->setFixedSize(53,54); b->setCheckable(true); tools->addWidget(b); return b;
+        b->setFixedHeight(54); b->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed); b->setCheckable(true); tools->addWidget(b); return b;
     };
     auto *cut=toolButton("cutTool","Cut",Glyph::Scissors);
     auto *move=toolButton("moveTool","Move",Glyph::Move);
@@ -192,7 +207,9 @@ Window::Window() {
     rotate->setToolTip("Drag an axis ring to rotate around the object's center");
     scaleTool->setToolTip("Drag an axis handle to scale · drag the center to scale uniformly");
     tools->addStretch(); work->addWidget(rail);
-    auto *middle=new QVBoxLayout; middle->setSpacing(0); work->addLayout(middle,1);
+    auto *centerPanel=new QWidget; auto *middle=new QVBoxLayout(centerPanel);
+    middle->setContentsMargins(0,0,0,0); middle->setSpacing(0); work->addWidget(centerPanel);
+    centerPanel->setMinimumWidth(180);
     viewport=new Viewport; middle->addWidget(viewport,1);
     loading=new LoadingOverlay(viewport);
     connect(viewport,&QRhiWidget::frameSubmitted,loading,&LoadingOverlay::frameReady);
@@ -202,13 +219,14 @@ Window::Window() {
     connect(viewport,&Viewport::transformPreview,this,[this](int id,PartTransform change){
         if(model && id>=0) properties->previewTransform(model->parts.at(id),change);
     });
-    auto *browser=new QWidget; browser->setObjectName("objectBrowser"); browser->setFixedWidth(186);
+    auto *browser=new QWidget; browser->setObjectName("objectBrowser"); browser->setMinimumWidth(85);
     auto *listLayout=new QVBoxLayout(browser); listLayout->setSpacing(2); listLayout->setContentsMargins(5,5,4,5);
     auto *heading=new QLabel("Objects"); heading->setObjectName("objectHeading"); listLayout->addWidget(heading);
     objects=new QListWidget; objects->setObjectName("objects"); objects->setMouseTracking(true);
     objects->setIconSize({16,16}); objects->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     objects->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     listLayout->addWidget(objects); work->addWidget(browser);
+    work->setStretchFactor(1,1); work->setSizes({59,802,181});
     objects->viewport()->installEventFilter(this);
     connect(objects,&QListWidget::itemClicked,this,[this](QListWidgetItem *item){viewport->selectObject(objects->row(item)); executeCut->setEnabled(viewport->canCut());});
     connect(objects,&QListWidget::itemActivated,this,[this](QListWidgetItem *item){viewport->selectObject(objects->row(item)); executeCut->setEnabled(viewport->canCut());});
@@ -260,7 +278,6 @@ Window::Window() {
     connect(move,&QToolButton::toggled,this,[=](bool on){toggleTool(move,EditTool::Move,on);});
     connect(rotate,&QToolButton::toggled,this,[=](bool on){toggleTool(rotate,EditTool::Rotate,on);});
     connect(scaleTool,&QToolButton::toggled,this,[=](bool on){toggleTool(scaleTool,EditTool::Scale,on);});
-    auto *fine=new SelectionPanel(viewport);
     auto *methodPanel=new PreviewPanel(viewport);
     methodPanel->widget()->setObjectName("methodBody");
     methodPanel->setObjectName("methodPanel");
@@ -283,13 +300,19 @@ Window::Window() {
     methodLayout->addWidget(snapLabel); methodLayout->addWidget(snap);
     snap->hide(); snapLabel->hide(); methodPanel->hide();
     connect(snap->group,&QButtonGroup::idClicked,this,[this](int degrees){viewport->setAngleSnap(degrees); viewport->setFocus();});
+    auto *adjust=new QToolButton; adjust->setObjectName("selectionSettings");
+    adjust->setText("Selection Settings"); adjust->setCheckable(true);
+    adjust->setArrowType(Qt::RightArrow); adjust->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    adjust->setToolTip("Show or hide part detection settings"); methodLayout->addWidget(adjust);
+    auto *fine=new SelectionPanel(methodPanel->widget()); methodLayout->addWidget(fine);
     auto syncMethod=[=]{
-        bool on=select->isChecked(),line=method->group->checkedId()==1;
-        adjust->setVisible(on && !line);
-        if(!on || line) adjust->setChecked(false);
+        const bool on=select->isChecked(),line=method->group->checkedId()==1;
+        adjust->setVisible(!line);
+        adjust->setArrowType(adjust->isChecked()?Qt::DownArrow:Qt::RightArrow);
+        fine->setVisible(!line && adjust->isChecked());
         snapLabel->setVisible(line); snap->setVisible(line);
-        methodPanel->setVisible(on && !adjust->isChecked()); methodPanel->fitToViewport();
-        if(methodPanel->isVisible()) methodPanel->raise();
+        methodPanel->setVisible(on);
+        if(on) {methodPanel->fitToViewport(); methodPanel->raise();}
     };
     connect(viewport,&Viewport::quadChanged,this,[methodPanel](bool quad){methodPanel->move(5,quad ? 35 : 6); methodPanel->fitToViewport();});
     methodPanel->move(5,6);
@@ -297,15 +320,7 @@ Window::Window() {
     connect(method->group,&QButtonGroup::idClicked,this,[=,this](int id){
         viewport->setLineSelection(id==1); syncMethod(); viewport->setFocus();
     });
-    connect(adjust,&QToolButton::toggled,this,[=,this](bool on){
-        methodPanel->setVisible(select->isChecked() && !on);
-        fine->setVisible(on);
-        if(on) { fine->move(5,viewport->isQuad() ? 35 : 6); fine->fitToViewport(); fine->raise(); }
-    });
-    connect(viewport,&Viewport::quadChanged,fine,[fine](bool quad){
-        fine->move(5,quad ? 35 : 6); fine->fitToViewport();
-    });
-    connect(fine,&SelectionPanel::closeRequested,adjust,[adjust]{adjust->setChecked(false);});
+    connect(adjust,&QToolButton::toggled,this,syncMethod);
     connect(fine,&SelectionPanel::changed,this,[this,fine]{viewport->setSelectionOptions(fine->options());});
     palette=new AppearancePalette(viewport);
     connect(palette,&AppearancePalette::changed,this,[this]{
@@ -350,7 +365,7 @@ Window::Window() {
         QWidget#title {background:#202124;}
         QWidget#toolRail {background:#242528; border-right:1px solid #64656a;}
         QToolButton#selectionTool,QToolButton#cutTool,QToolButton#moveTool,QToolButton#rotateTool,QToolButton#scaleTool {background:transparent; color:white; border:1px solid transparent; border-radius:5px; font:12px Arial;}
-        QToolButton#selectionSettings {background:#28292c;border:1px solid #686a70;border-radius:4px;}
+        QToolButton#selectionSettings {color:#e6e8ec; background:transparent;border:0;text-align:left;font:bold 14px Arial;padding:6px 0 2px;}
         QToolButton#selectionTool:hover,QToolButton#cutTool:hover,QToolButton#moveTool:hover,QToolButton#rotateTool:hover,QToolButton#scaleTool:hover {background:#35383b;}
         QToolButton#selectionTool:checked,QToolButton#cutTool:checked,QToolButton#moveTool:checked,QToolButton#rotateTool:checked,QToolButton#scaleTool:checked {background:#087afa; border-color:#3895ff;}
         QWidget#objectBrowser {background:#242528;border-left:1px solid #505357;}
@@ -410,7 +425,7 @@ bool Window::eventFilter(QObject *obj,QEvent *event) {
     if(obj==viewport && event->type()==QEvent::Resize) {
         for(auto *panel:viewport->findChildren<PreviewPanel*>(Qt::FindDirectChildrenOnly))
             if(panel->isVisible()) panel->fitToViewport();
-        placeCutPanel(); if(loading) loading->setGeometry(viewport->rect());
+        placePalette(); placeCutPanel(); if(loading) loading->setGeometry(viewport->rect());
     }
     if(objects && obj==objects->viewport()) {
         if(event->type()==QEvent::Leave) viewport->hoverObject(-1);

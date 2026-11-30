@@ -17,6 +17,7 @@
 #include <QToolButton>
 #include <QCheckBox>
 #include <QSlider>
+#include <QSplitter>
 #include "app/selection_panel.h"
 #include <QWheelEvent>
 #include <QScreen>
@@ -637,12 +638,21 @@ private slots:
             QVERIFY(!label->toolTip().isEmpty()); ++images;
         }
         QCOMPARE(images,3);
-        QCOMPARE(panel->verticalScrollBar()->maximum(),0); QCOMPARE(panel->horizontalScrollBar()->maximum(),0);
+        auto *flyout=window.findChild<sc::PreviewPanel*>("methodPanel");
+        QVERIFY(flyout->isAncestorOf(panel) && flyout->isAncestorOf(settings));
+        const auto capture=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
+        if(!capture.isEmpty())
+            QVERIFY(flyout->widget()->grab().save(QDir(capture).filePath("selection-settings.png")));
+        QCOMPARE(flyout->horizontalScrollBar()->maximum(),0);
+        auto *splitter=window.findChild<QSplitter*>("workspaceSplitter");
+        const auto sizes=splitter->sizes();
+        splitter->setSizes({sizes[0]+30,sizes[1]-60,sizes[2]+30});
+        QVERIFY(splitter->sizes()[0]>sizes[0] && splitter->sizes()[2]>sizes[2]);
         window.resize(window.minimumSize()); view->setQuad(true); QApplication::processEvents();
-        QVERIFY(view->rect().contains(panel->geometry()));
+        QVERIFY(view->rect().contains(flyout->geometry()));
         auto *reset=panel->findChild<QPushButton*>("selectionReset");
-        panel->ensureWidgetVisible(reset,0,0); QApplication::processEvents();
-        QVERIFY(panel->viewport()->rect().contains(reset->mapTo(panel->viewport(),reset->rect().center())));
+        flyout->ensureWidgetVisible(reset,0,0); QApplication::processEvents();
+        QVERIFY(flyout->viewport()->rect().contains(reset->mapTo(flyout->viewport(),reset->rect().center())));
         QTest::mouseClick(reset,Qt::LeftButton); QCOMPARE(panel->options().mode,sc::DetectionMode::Automatic);
         QTest::mouseClick(settings,Qt::LeftButton); QVERIFY(!panel->isVisible());
     }
@@ -1445,10 +1455,20 @@ private slots:
         for(int i=0;i<4;++i) {
             QRect pane(i%2*clearQuad.width()/2,i/2*clearQuad.height()/2,
                        clearQuad.width()/2,clearQuad.height()/2);
-            auto pt=pane.center();
-            while(pt.x()<pane.right() && clearQuad.pixelColor(pt).red()<125) pt.rx()++;
-            QVERIFY(pt.x()<pane.right());
-            QTest::mouseMove(view,QPointF(pt/dpr).toPoint());
+            auto *flyout=window.findChild<sc::PreviewPanel*>("methodPanel");
+            QPoint hit;
+            // The tool flyout covers part of the top pane. Exercise a real
+            // surface pixel that the pointer can reach in each camera.
+            for(int radius=0;hit.isNull() && radius<pane.height()/2;++radius) {
+                for(int y=-radius;y<=radius && hit.isNull();++y) for(int x:{-radius,radius}) {
+                    const auto pixel=pane.center()+QPoint(x,y);
+                    const auto pos=QPointF(pixel/dpr).toPoint();
+                    if(pane.contains(pixel) && !flyout->geometry().contains(pos) &&
+                       clearQuad.pixelColor(pixel).red()>140) {hit=pos; break;}
+                }
+            }
+            QVERIFY(!hit.isNull());
+            QTest::mouseMove(view,hit);
             QTRY_VERIFY(yellow(view->grabFramebuffer().copy(pane))>0);
         }
         QPoint quadHead(view->width()*.7325,view->height()*.12);

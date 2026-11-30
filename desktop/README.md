@@ -36,7 +36,7 @@ blender --disable-autoexec --python desktop/tools/blender_navigation.py -- deskt
 
 Hold **Shift** or **Ctrl + Shift** to preview an addition or removal with a white outline. Scroll to adjust its extent, then click with the keys held to apply it. Release the keys before clicking to discard the preview. Separate mesh islands can belong to the same selection. On macOS use the physical Control (⌃) key for these edits.
 
-Open the sliders under **Select** for **Selection Settings**. **Join Islands** extends growth across nearby components. **Island Gap** sets the tolerated gap relative to the size of the hit part. **Edge Protection** limits growth across sharp folds. Hover over a detection tile or a comparison image to see its tooltip. The **Join Islands** example shows how two disconnected surfaces can belong to one selection. [Selection Settings](../docs/bilder/selection-settings.png)
+Choose **Select → Part** and expand **Selection Settings**. **Join Islands** extends growth across nearby components. **Island Gap** sets the tolerated gap relative to the size of the hit part. **Edge Protection** limits growth across sharp folds. Hover over a detection tile or a comparison image to see its tooltip. The **Join Islands** example shows how two disconnected surfaces can belong to one selection. [Selection Settings](../docs/bilder/selection-settings.png)
 
 | Detection Mode | How it finds a boundary |
 | --- | --- |
