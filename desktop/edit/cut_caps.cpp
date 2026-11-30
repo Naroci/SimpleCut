@@ -54,6 +54,34 @@ bool contains(const Loop &outer,const Loop &inner,const std::vector<QVector3D> &
     return true;
 }
 
+bool nondegenerate(const Triangle &triangle,const std::vector<QVector3D> &points) {
+    const auto a=points[triangle[0]],b=points[triangle[1]],c=points[triangle[2]];
+    const auto n=QVector3D::crossProduct(b-a,c-a);
+    return std::isfinite(n.x()) && std::isfinite(n.y()) && std::isfinite(n.z()) &&
+           (n.x()!=0 || n.y()!=0 || n.z()!=0);
+}
+
+// Validate the final 3D patch, including fallback disks and flat connecting
+// strips. Opposite winding alone can hide a four-face non-manifold edge.
+bool closesRim(const std::vector<const Loop*> &group,const std::vector<QVector3D> &points,
+               const std::vector<Triangle> &patch) {
+    struct Incidence { int count=0,balance=0; };
+    std::map<std::pair<Id,Id>,Incidence> edges;
+    auto visit=[&](Id a,Id b,int sign) {
+        auto &edge=edges[std::minmax(a,b)];
+        ++edge.count; edge.balance+=a<b ? sign : -sign;
+    };
+    for(const auto *loop:group) for(size_t i=0;i<loop->ids.size();++i)
+        visit(loop->ids[i],loop->ids[(i+1)%loop->ids.size()],-1);
+    for(const auto &triangle:patch) {
+        if(!nondegenerate(triangle,points)) return false;
+        for(int k=0;k<3;++k) visit(triangle[k],triangle[(k+1)%3],1);
+    }
+    return std::ranges::all_of(edges,[](const auto &entry) {
+        return entry.second.count==2 && entry.second.balance==0;
+    });
+}
+
 // Verify that every input edge survives exactly once, with matching winding,
 // and every new interior edge has an opposite. Ear clipping may otherwise
 // silently return a partial patch for an overlapping 2-D projection.
@@ -77,6 +105,7 @@ bool triangulate(const std::vector<const Loop*> &group,const Frame &frame,
     std::map<std::pair<Id,Id>,int> balance;
     for(size_t k=0;k<indices.size();k+=3) {
         Triangle t{ids[indices[k]],ids[indices[k+1]],ids[indices[k+2]]};
+        if(!nondegenerate(t,points)) return false;
         tris.push_back(t);
         for(int i=0;i<3;++i) {
             auto a=t[i],b=t[(i+1)%3]; balance[std::minmax(a,b)]+=a<b?1:-1;
@@ -190,6 +219,8 @@ std::vector<Triangle> capRings(std::vector<QVector3D> &p,std::vector<Ring> rings
         } else if(fill==CutFill::Flat) {
             flatPatch(group,f,p,patch);
         }
+        if(!closesRim(group,p,patch))
+            throw std::runtime_error("Cannot safely close this cut boundary. Adjust the selection or choose Open.");
         result.insert(result.end(),patch.begin(),patch.end());
     }
     return result;

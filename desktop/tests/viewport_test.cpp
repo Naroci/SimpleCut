@@ -352,6 +352,59 @@ private slots:
         }
     }
 
+    void largeSelectionCuts() {
+        const auto paths=qEnvironmentVariable("SIMPLECUT_TEST_LARGE_MODELS").split(QDir::listSeparator(),Qt::SkipEmptyParts);
+        if(paths.isEmpty()) QSKIP("Set SIMPLECUT_TEST_LARGE_MODELS to single-object STL fixtures for the dense cut test.");
+        for(const auto &path:paths) {
+            auto source=sc::readModel(path);
+            QCOMPARE(source->parts.size(),1U);
+            sc::MeshSelection topology(*source);
+            const int seed=topology.pick({.21f,-3,0},{0,1,0});
+            QVERIFY(seed>=0);
+            const auto region=topology.region(seed);
+            const auto part=topology.checkedFaces(region,region.suggested);
+            const size_t total=source->triangles.size()/3;
+            std::vector<int> half;
+            for(int f=0;f<int(total);++f) if(topology.faceCenter(f).z()>=0) half.push_back(f);
+            for(const auto *selection:std::array<const std::vector<int>*,2>{&part,&half}) {
+                const auto count=selection->size();
+                QVERIFY(count>0 && count<total);
+                std::vector<bool> selected(total);
+                for(int id:*selection) selected.at(id)=true;
+                for(auto fill:{sc::CutFill::Open,sc::CutFill::Follow,sc::CutFill::Flat}) {
+                    auto cut=sc::cutSelection(*source,*selection,fill);
+                    QCOMPARE(cut.detached,1);
+                    const auto &out=*cut.model;
+                    QCOMPARE(out.parts.size(),2U);
+                    const auto second=out.parts[0].triangleIndexCount;
+                    std::array<size_t,2> next{0,second};
+                    // Every original face must appear once on the intended side,
+                    // retaining its vertex order, coordinates, and split normals.
+                    for(size_t f=0;f<total;++f) for(int k=0;k<3;++k) {
+                        const auto &before=source->vertices.at(source->triangles.at(3*f+k));
+                        const auto &after=out.vertices.at(out.triangles.at(next[selected[f]]++));
+                        if(after.position!=before.position || after.normal!=before.normal)
+                            QFAIL("Cut changed an original surface or assigned it to the wrong side");
+                    }
+                    const size_t capCorners=second-next[0];
+                    QCOMPARE(capCorners,out.triangles.size()-next[1]);
+                    if(fill==sc::CutFill::Open) { QCOMPARE(capCorners,0U); continue; }
+                    QVERIFY(capCorners>0);
+                    for(size_t i=0;i<capCorners;i+=3) {
+                        std::array<QVector3D,3> triangle;
+                        for(int k=0;k<3;++k) {
+                            triangle[k]=out.vertices.at(out.triangles.at(next[0]+i+k)).position;
+                            const auto mirror=out.vertices.at(out.triangles.at(next[1]+i+(3-k)%3)).position;
+                            if(triangle[k]!=mirror) QFAIL("Opposing cut surfaces do not match");
+                        }
+                        if(QVector3D::crossProduct(triangle[1]-triangle[0],triangle[2]-triangle[0]).isNull())
+                            QFAIL("Cut produced a zero-area triangle");
+                    }
+                }
+            }
+        }
+    }
+
     void maskAfterShoulderCut() {
         auto source=sc::readModel(":/models/Grabensoldat.stl");
         auto topology=std::make_shared<sc::MeshSelection>(*source);
@@ -780,6 +833,16 @@ private slots:
             qInfo().noquote()<<name<<clock.elapsed()<<"ms vom Öffnen bis zur gerenderten Ansicht,"<<visibleTicks<<"aktive UI-Takte";
 
             verifyDenseSelection(view,image,name);
+            QVERIFY(view->canCut());
+            auto *cutTool=window.findChild<QToolButton*>("cutTool");
+            QTest::mouseClick(cutTool,Qt::LeftButton);
+            auto *separate=window.findChild<QPushButton*>("executeCut");
+            QVERIFY(separate->isEnabled());
+            QTest::mouseClick(separate,Qt::LeftButton);
+            QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled() && objects->count()==2,240000);
+            QVERIFY(objects->currentRow()>=0);
+            QVERIFY(!view->grabFramebuffer().isNull());
+            QTest::mouseClick(cutTool,Qt::LeftButton);
         }
     }
     void transformedObjectExport() {

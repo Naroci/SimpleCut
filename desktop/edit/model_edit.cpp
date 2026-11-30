@@ -1,6 +1,7 @@
 #include "model_edit.h"
 #include "cut_caps.h"
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -103,6 +104,48 @@ struct SurfaceSide {
     }
 };
 
+// Only edges whose two endpoints occur on both sides can be part of a cut.
+// Weld by position here because STL/OBJ normal seams can have separate IDs.
+// Keep all incidences of candidate edges so non-manifold cuts are detected.
+std::vector<Ring> cutRims(const Part &source,std::span<const Id> indices,size_t base,
+                          const std::vector<bool> &selected,size_t first,const SurfaceSide (&sides)[2],
+                          std::vector<QVector3D> &points) {
+    constexpr Id missing=std::numeric_limits<Id>::max();
+    auto key=[](QVector3D p){return std::array{p.x(),p.y(),p.z()};};
+    const int small=sides[1].part.positions.size()<sides[0].part.positions.size() ? 1 : 0;
+    std::map<std::array<float,3>,Id> candidates;
+    for(const auto p:sides[small].part.positions) candidates.try_emplace(key(p),missing);
+
+    std::vector<Id> rimId(source.positions.size(),missing);
+    for(size_t i=0;i<source.positions.size();++i) {
+        if(sides[1-small].local[i]<0) continue;
+        auto it=candidates.find(key(source.positions[i]));
+        if(it==candidates.end()) continue;
+        if(it->second==missing) {
+            it->second=Id(points.size());
+            points.push_back(source.positions[i]);
+        }
+        rimId[i]=it->second;
+    }
+    if(points.empty()) return {};
+    for(size_t i=0;i<source.positions.size();++i)
+        if(sides[small].local[i]>=0 && sides[1-small].local[i]<0)
+            rimId[i]=candidates.at(key(source.positions[i]));
+
+    std::map<Edge,Incidence> edges;
+    for(size_t i=0;i<indices.size();i+=3) {
+        const Triangle ids{rimId[indices[i]-base],rimId[indices[i+1]-base],rimId[indices[i+2]-base]};
+        const int side=selected[first+i/3];
+        for(int k=0;k<3;++k) {
+            const Id a=ids[k],b=ids[(k+1)%3];
+            if(a==missing || b==missing || a==b) continue;
+            auto &edge=edges[std::minmax(a,b)];
+            ++edge.counts[side]; (side?edge.selected:edge.rest)={a,b};
+        }
+    }
+    return seamLoops(edges);
+}
+
 // Copy complete original polygons for OBJ and wireframe. Only a polygon
 // crossed by the selection needs the renderer's triangulation.
 void copyPolygons(const Part &src,std::span<const Id> indices,size_t base,
@@ -173,38 +216,23 @@ CutResult cutSelection(const Model &source,std::span<const int> selection,CutFil
             if(count && result.detached<0) result.detached=int(result.model->parts.size());
             appendPart(*result.model,part,local);
         } else {
-            std::vector<QVector3D> points;
-            std::map<std::array<float,3>,Id> unique;
             auto stem=(part.name.isEmpty()?QString("Mesh"):part.name)+"_Selection";
             auto name=stem;
             for(int n=2;names.contains(name);++n) name=stem+QString("_%1").arg(n);
             names.insert(name);
             SurfaceSide sides[]{SurfaceSide(part,part.name),SurfaceSide(part,name)};
-            std::map<Edge,Incidence> edges;
             for(size_t i=first;i<end;++i) {
                 Triangle original;
                 for(int k=0;k<3;++k) original[k]=Id(source.triangles[3*i+k]-base);
                 int side=selected[i];
                 sides[side].triangle(part,original);
-                if(fill==CutFill::Open) continue;
-                Triangle rim;
-                for(int k=0;k<3;++k) {
-                    const auto &p=part.positions[original[k]];
-                    auto [it,inserted]=unique.try_emplace({p.x(),p.y(),p.z()},Id(points.size()));
-                    if(inserted) points.push_back(p);
-                    rim[k]=it->second;
-                }
-                for(int k=0;k<3;++k) {
-                    Id a=rim[k],b=rim[(k+1)%3];
-                    if(a==b) continue;
-                    auto &e=edges[std::minmax(a,b)];
-                    ++e.counts[side]; (side?e.selected:e.rest)={a,b};
-                }
             }
             auto indices=std::span(source.triangles).subspan(first*3,(end-first)*3);
             copyPolygons(part,indices,base,selected,first,sides);
             if(fill!=CutFill::Open) {
-                const auto patch=capRings(points,seamLoops(edges),fill);
+                std::vector<QVector3D> points;
+                auto rings=cutRims(part,indices,base,selected,first,sides,points);
+                const auto patch=capRings(points,std::move(rings),fill);
                 sides[0].appendCap(points,patch,true,fill);
                 sides[1].appendCap(points,patch,false,fill);
             }
