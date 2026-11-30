@@ -172,12 +172,12 @@ Window::Window() {
     body->addWidget(titleBar);
 
     auto *bar=new QWidget; bar->setObjectName("bar"); bar->setFixedHeight(63);
-    auto *row=new QHBoxLayout(bar); row->setContentsMargins(21,0,19,0); row->setSpacing(0);
+    auto *row=new QHBoxLayout(bar); row->setContentsMargins(21,0,19,0); row->setSpacing(6);
     auto *recent=new QToolButton; recent->setObjectName("recentModels"); recent->setIcon(icon(Glyph::Clock));
-    recent->setIconSize({22,22}); recent->setFixedSize(43,34); recent->setToolTip("Recent Models");
+    recent->setIconSize({22,22}); recent->setFixedWidth(43); recent->setToolTip("Recent Models");
     recent->setAccessibleName("Recent Models"); recent->setPopupMode(QToolButton::InstantPopup);
     auto *menu=new QMenu(recent); menu->setObjectName("recentMenu"); menu->setToolTipsVisible(true);
-    recent->setMenu(menu); row->addWidget(recent); row->addSpacing(6);
+    recent->setMenu(menu); row->addWidget(recent);
     connect(menu,&QMenu::aboutToShow,this,[this,menu]{
         menu->clear(); menu->addSection("Recent Models");
         const auto paths=modelSettings().value("files/recent").toStringList();
@@ -198,11 +198,9 @@ Window::Window() {
     auto *open=new QPushButton(icon(Glyph::Folder)," Open"); open->setObjectName("open");
     open->setIconSize({32,32}); row->addWidget(open);
     connect(open,&QPushButton::clicked,this,&Window::chooseFile);
-    row->addSpacing(18);
     auto *exportButton=new QPushButton(icon(Glyph::Export)," Export");
     exportButton->setObjectName("exportButton"); exportButton->setIconSize({27,27});
     row->addWidget(exportButton); connect(exportButton,&QPushButton::clicked,this,[this]{exportFile();});
-    row->addSpacing(12);
     collectionButton=new QPushButton(icon(Glyph::Collection)," Export Collection");
     collectionButton->setObjectName("collectionExport");
     collectionButton->setAccessibleName("Export Collection");
@@ -214,24 +212,24 @@ Window::Window() {
         auto *button=new QPushButton(icon(glyph),{});
         button->setObjectName(name.toLower()+"Button"); button->setAccessibleName(name);
         button->setToolTip(name+" ("+shortcut+")"); button->setIconSize({20,20});
-        button->setFixedSize(32,33); row->addSpacing(4); row->addWidget(button);
+        button->setFixedWidth(32); row->addWidget(button);
         connect(button,&QPushButton::clicked,this,[this,direction]{stepHistory(direction);});
         return button;
     };
     undoButton=historyButton(Glyph::Undo,"Undo",-1,"Ctrl+Z");
     redoButton=historyButton(Glyph::Redo,"Redo",1,"Ctrl+Y");
     updateHistoryButtons();
-    row->addSpacing(22); auto *divider=new QWidget; divider->setFixedSize(1,26); divider->setObjectName("separator");
-    row->addWidget(divider); row->addSpacing(21);
+    auto *divider=new QWidget; divider->setFixedSize(1,26); divider->setObjectName("separator");
+    row->addWidget(divider);
     filename=new QLabel; filename->setMinimumWidth(0); filename->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
-    filename->setTextFormat(Qt::PlainText); row->addWidget(filename,1); row->addSpacing(12);
+    filename->setTextFormat(Qt::PlainText); row->addWidget(filename,1);
     appearanceButton=new QPushButton(icon(Glyph::Sphere),QString());
-    appearanceButton->setObjectName("appearanceButton"); appearanceButton->setFixedSize(40,38);
+    appearanceButton->setObjectName("appearanceButton"); appearanceButton->setFixedWidth(40);
     appearanceButton->setIconSize({26,26}); appearanceButton->setCheckable(true);
     appearanceButton->setToolTip("Shaders and lighting"); appearanceButton->setAccessibleName(appearanceButton->toolTip());
-    row->addWidget(appearanceButton); row->addSpacing(12);
+    row->addWidget(appearanceButton);
     auto modeButton=[&](const QString &text,const QString &id) {
-        auto *b=new QPushButton(text); b->setObjectName(id); b->setCheckable(true); b->setFixedSize(116,38);
+        auto *b=new QPushButton(text); b->setObjectName(id); b->setCheckable(true); b->setFixedWidth(116);
         row->addWidget(b); return b;
     };
     single=modeButton("Single","single"); quad=modeButton("Quad View","quad");
@@ -460,7 +458,7 @@ Window::Window() {
         QToolButton#selectionTool:checked,QToolButton#cutTool:checked,QToolButton#moveTool:checked,QToolButton#rotateTool:checked,QToolButton#scaleTool:checked {background:#087afa; border-color:#3895ff;}
         QWidget#objectBrowser {background:#242528;border-left:1px solid #505357;}
         QLabel#panelHeading {font:13px Arial;color:#d9dcdf;}
-        QToolButton#toolsPanelToggle,QToolButton#objectsPanelToggle,QToolButton#recentModels,QPushButton#undoButton,QPushButton#redoButton {color:#ededee;background:#292a2d;border:1px solid #53565a;border-radius:4px;}
+        QToolButton#toolsPanelToggle,QToolButton#objectsPanelToggle {color:#ededee;background:#292a2d;border:1px solid #53565a;border-radius:4px;}
         QMenu#recentMenu {background:#27282b;color:#eeeeef;border:1px solid #62656a;}
         QMenu#recentMenu::item:selected {background:#344e67;}
         QMenu#recentMenu::item:disabled {color:#898b90;}
@@ -480,15 +478,13 @@ Window::Window() {
         QLabel#name {font-size:20px;}
         QPushButton {background:transparent; border:0; padding:0;}
         QPushButton:hover {background:#38393c;}
-        QPushButton#appearanceButton {border:1px solid #697079; border-radius:6px; background:#252629;}
-        QPushButton#appearanceButton:checked {border:1px solid #168cff; background:#14324b;}
-        QPushButton#collectionExport {border:1px solid #64666a;border-radius:5px;padding:4px 6px;}
+        QWidget#bar > QAbstractButton {background:#292a2d; color:#f5f5f5; border:1px solid #64666a; border-radius:5px; min-height:36px; max-height:36px; padding:0;}
+        QWidget#bar > QAbstractButton:hover:enabled:!checked {background:#38393c;}
+        QWidget#bar > QPushButton#open,QWidget#bar > QPushButton#exportButton,QWidget#bar > QPushButton#collectionExport {padding:0 6px;}
+        QWidget#bar > QPushButton:checked {background:#087afa; border-color:#3895ff;}
+        QWidget#bar > QPushButton#appearanceButton:checked {background:#14324b; border-color:#168cff;}
         QPushButton#close:hover {background:#b43737;}
         QWidget#separator {background:#828284;}
-        QPushButton#single,QPushButton#quad {background:#232427; border:1px solid #727377;}
-        QPushButton#single {border-top-left-radius:8px; border-bottom-left-radius:8px; border-right:0;}
-        QPushButton#quad {border-top-right-radius:8px; border-bottom-right-radius:8px; border-left:0;}
-        QPushButton#single:checked,QPushButton#quad:checked {background:#087afa; border:1px solid #3895ff; border-radius:7px;}
     )");
     qApp->installEventFilter(this);
     viewport->setFocus();
@@ -503,7 +499,7 @@ void Window::placePalette() {
 void Window::resizeEvent(QResizeEvent *e) {
     QWidget::resizeEvent(e);
     if(collectionButton) collectionButton->setText(width()<990 ? QString() : QStringLiteral(" Export Collection"));
-    if(single && quad) {single->setFixedWidth(width()<850?62:100); quad->setFixedWidth(width()<850?81:108);}
+    if(single && quad) {single->setFixedWidth(width()<850?62:100); quad->setFixedWidth(width()<850?92:108);}
     placePalette();
     if (isMaximized()) { clearMask(); return; }
     QPainterPath shape; shape.addRoundedRect(QRectF(rect()),9,9);
