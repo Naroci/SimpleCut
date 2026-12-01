@@ -2,6 +2,8 @@
 
 SimpleCut is a C++20 desktop model editor built with Qt 6.10.2 Widgets, QRhi and Assimp. Release builds start with an empty viewport. Debug builds open the [trench soldier example](assets/Grabensoldat.stl) when launched without a file. Click **Open**, use the system Open shortcut, drop a file into the window or pass its path as the first command-line argument. Imports lasting longer than 350 ms show the file name and current step over the viewport until the first frame appears.
 
+**Open Model** lists available system folders under **Places** and mounted drives under **Devices**. Click a location to browse it. SimpleCut uses the folders configured by the operating system, including redirected or localized directories.
+
 [Illustrated walkthrough for separating the shoulder plate](../README.md#walkthrough-separate-the-shoulder-plate)
 
 ## Controls

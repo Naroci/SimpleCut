@@ -20,7 +20,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QDragEnterEvent>
-#include <QFileDialog>
+#include "open_model_dialog.h"
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
@@ -693,7 +693,7 @@ void Window::setBusy(bool value) {
 }
 void Window::chooseFile() {
     if (busy) return;
-    auto path=QFileDialog::getOpenFileName(this,"Open Model",{}, modelOpenFilter());
+    auto path=chooseModelFile(this);
     if (!path.isEmpty()) openPath(path);
 }
 void Window::openPath(const QString &path) {

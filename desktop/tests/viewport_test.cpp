@@ -13,6 +13,8 @@
 #include <QDir>
 #include <QLabel>
 #include <QFileDialog>
+#include <QDialogButtonBox>
+#include <QScopeGuard>
 #include <QComboBox>
 #include <QToolButton>
 #include <QCheckBox>
@@ -1330,6 +1332,70 @@ private slots:
             QVERIFY(window.grab().save(QDir(dir).filePath("eigenschaften.png")));
         }
     }
+    void openModelLocations() {
+        QTemporaryDir folder;
+        QFile file(folder.filePath("Plate.obj")); QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("o Plate\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"); file.close();
+        sc::Window window; window.show(); window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *objects=window.findChild<QListWidget*>("objects");
+        for(bool accept:{false,true}) {
+            bool visited=false;
+            QTimer inspect;
+            connect(&inspect,&QTimer::timeout,&window,[&] {
+                auto *dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                if(!dialog || dialog->objectName()!="openModelDialog" || !dialog->isVisible()) return;
+                inspect.stop();
+                auto close=qScopeGuard([&]{dialog->reject();});
+                auto *list=dialog->findChild<QListWidget*>("openLocations"); QVERIFY(list && list->isVisible());
+                QCOMPARE(list->item(0)->text(),"Places");
+                auto headers=list->findItems("Devices",Qt::MatchExactly); QCOMPARE(headers.size(),1);
+                QVERIFY(!(headers[0]->flags() & Qt::ItemIsSelectable));
+                QHash<QString,QListWidgetItem*> paths;
+                for(int i=0;i<list->count();++i) {
+                    auto *item=list->item(i);
+                    QString path=item->data(Qt::UserRole).toString();
+                    if(path.isEmpty()) continue;
+                    QVERIFY(QFileInfo(path).isDir()); QVERIFY(!paths.contains(path)); paths.insert(path,item);
+                }
+                auto navigate=[&](QString path) {
+                    path=QFileInfo(path).canonicalFilePath();
+                    QVERIFY2(paths.contains(path),qPrintable(path));
+                    auto *item=paths[path]; list->scrollToItem(item);
+                    QTest::mouseClick(list->viewport(),Qt::LeftButton,{},list->visualItemRect(item).center());
+                    QCOMPARE(dialog->directory().canonicalPath(),path);
+                    QCOMPARE(list->currentItem(),item);
+                };
+                navigate(QDir::homePath());
+                auto downloads=QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+                if(!downloads.isEmpty() && QDir(downloads).exists()) navigate(downloads);
+                const auto volume=qEnvironmentVariable("SIMPLECUT_TEST_VOLUME");
+                if(!volume.isEmpty()) navigate(volume);
+                if(accept) {
+                    dialog->setDirectory(folder.path());
+                    QVERIFY(!list->currentItem());
+                    dialog->selectFile(file.fileName());
+                    auto *buttons=dialog->findChild<QDialogButtonBox*>();
+                    QVERIFY(buttons && buttons->button(QDialogButtonBox::Open)->isEnabled());
+                    const auto capture=qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR");
+                    if(!capture.isEmpty()) {
+                        QTest::qWait(100);
+                        QVERIFY(dialog->grab().save(QDir(capture).filePath("open-model.png")));
+                    }
+                    buttons->button(QDialogButtonBox::Open)->click();
+                    QCOMPARE(dialog->result(),int(QDialog::Accepted)); close.dismiss();
+                }
+                visited=true;
+            });
+            inspect.start(20);
+            if(accept) QTest::keySequence(&window,QKeySequence::Open);
+            else window.findChild<QPushButton*>("open")->click();
+            QTRY_VERIFY(visited);
+            QTRY_COMPARE(objects->count(),accept?1:0);
+        }
+        QCOMPARE(objects->item(0)->text(),"Plate");
+    }
+
     void importExportThroughWindow_data() {
         QTest::addColumn<QString>("format");
         for(const auto &filter:sc::exportFilters()) {
