@@ -68,7 +68,8 @@ protected:
         if (tool!=EditTool::None) {
             QFont f=font(); f.setBold(true); f.setPixelSize(15); p.setFont(f);
             const QString text=tool==EditTool::Select?"Active: Select":tool==EditTool::Move?"Active: Move":
-                tool==EditTool::Rotate?"Active: Rotate":tool==EditTool::Scale?"Active: Scale":"Active: Cut";
+                tool==EditTool::Rotate?"Active: Rotate":tool==EditTool::Scale?"Active: Scale":
+                tool==EditTool::Delete?"Active: Delete":"Active: Cut";
             const int w=p.fontMetrics().horizontalAdvance(text)+20;
             p.setRenderHint(QPainter::Antialiasing);
             for(int i=0;i<(quad?4:1);++i) {
@@ -141,16 +142,19 @@ void Viewport::setModel(std::shared_ptr<const Model> next,std::shared_ptr<const 
     transition.stop();
     clearPlane();
     const auto oldCenter=center; const float oldScale=scale;
+    setObjectPicking(false);
     model = std::move(next); topology=std::move(index);
     committed=false; wholeObjectSelection=false; edit={}; clearHover(); selectionDirty=true;
-    center = model->minimum*0.5f + model->maximum*0.5f;
-    auto half = model->maximum*0.5f - model->minimum*0.5f;
-    scale = 1.0f / std::max({half.x(),half.y(),half.z(),1e-15f});
-    halfExtent = half*scale;
-    if(preserveView) for(auto &camera:cameras) {
-        camera.target=((camera.target/oldScale)+(oldCenter-center))*scale;
-        camera.distance*=scale/oldScale; camera.fittedDistance*=scale/oldScale;
-    } else frameAll();
+    if(!model->vertices.empty()) {
+        center = model->minimum*0.5f + model->maximum*0.5f;
+        auto half = model->maximum*0.5f - model->minimum*0.5f;
+        scale = 1.0f / std::max({half.x(),half.y(),half.z(),1e-15f});
+        halfExtent = half*scale;
+        if(preserveView) for(auto &camera:cameras) {
+            camera.target=((camera.target/oldScale)+(oldCenter-center))*scale;
+            camera.distance*=scale/oldScale; camera.fittedDistance*=scale/oldScale;
+        } else frameAll();
+    }
     moveAxis=-1; moveDelta={}; previewTransform={}; moveDirty=false; drag=Drag::None;
     hoverObject(-1); activateObject(-1,false);
     upload = true;
@@ -172,6 +176,7 @@ void Viewport::frame(int i) {
 void Viewport::frameAll() { for(int i=0;i<4;++i) frame(i); }
 void Viewport::setQuad(bool enabled) {
     if (quad==enabled) return;
+    setObjectPicking(false);
     cancelTransform();
     transition.stop();
     if (enabled) {
@@ -284,6 +289,12 @@ void Viewport::initialize(QRhiCommandBuffer *cb) {
 void Viewport::render(QRhiCommandBuffer *cb) {
     if (!gpu) return;
     auto *batch=rhi()->nextResourceUpdateBatch();
+    if(upload && model && model->vertices.empty()) {
+        gpu->vertices.reset();
+        gpu->indices.reset();
+        gpu->edges.reset();
+        upload=false;
+    }
     if (upload && model) {
         const size_t vb=model->vertices.size()*sizeof(Vertex), ib=model->triangles.size()*sizeof(uint32_t);
         const size_t eb=model->edges.size()*sizeof(uint32_t);
@@ -370,8 +381,11 @@ void Viewport::render(QRhiCommandBuffer *cb) {
     };
     std::span<const int> highlighted;
     if(plane) highlighted=planeFaces;
+    else if(tool==EditTool::Delete && wholeDeleteMode) {
+        if(!pickingObject && deleteTarget()>=0) highlighted=objectFaces;
+    }
     else if((transformsObject(tool) || objectFocused) && object>=0) highlighted=objectFaces;
-    else if(selecting || tool==EditTool::Cut) highlighted=(committed || showingEdit) ? edit.faces : checkedPreview;
+    else if(selecting || tool==EditTool::Cut || tool==EditTool::Delete) highlighted=(committed || showingEdit) ? edit.faces : checkedPreview;
     uploadHighlight(gpu->selection,highlighted,selectionDirty,true);
     uploadHighlight(gpu->hover,listFaces,hoverDirty,listHover==object);
     uploadHighlight(gpu->change,changeFaces,changeDirty,false);
@@ -575,6 +589,7 @@ void Viewport::clearHover() {
     selectionDirty=true; update();
 }
 void Viewport::setTool(EditTool value) {
+    setObjectPicking(false);
     clearPlane(); cancelTransform(); tool=value; selecting=value==EditTool::Select;
     objectFocused=transformsObject(tool) && object>=0;
     clearHover(); overlay->update(); setFocus();
@@ -641,6 +656,7 @@ SelectionBookmark Viewport::selectionBookmark() const {
 }
 
 void Viewport::restoreSelection(const SelectionBookmark &state) {
+    setObjectPicking(false);
     clearPlane(); cancelTransform();
     clearHover();
     if(state.whole) { selectObject(state.object); return; }
@@ -664,6 +680,7 @@ void Viewport::restoreSelection(const SelectionBookmark &state) {
 }
 void Viewport::selectObject(int id) {
     if(!model || id<0 || size_t(id)>=model->parts.size()) return;
+    setObjectPicking(false);
     clearPlane(); clearHover(); activateObject(id,true);
     edit={}; edit.faces=objectFaces; edit.region.faces=objectFaces;
     edit.count=edit.region.suggested=int(objectFaces.size()); edit.region.buildStops();
@@ -675,7 +692,46 @@ void Viewport::hoverObject(int id) {
     if(id==listHover) return;
     listHover=id; listFaces=facesOf(id); hoverDirty=true; update();
 }
+void Viewport::setWholeDeleteMode(bool whole) {
+    setObjectPicking(false);
+    wholeDeleteMode=whole;
+    selectionDirty=true;
+    update();
+}
+
+void Viewport::setObjectPicking(bool enabled) {
+    if(enabled && (tool!=EditTool::Delete || !wholeDeleteMode || !model || model->parts.empty())) return;
+    if(enabled==pickingObject) return;
+    pickingObject=enabled; selectionDirty=true; update();
+    hoverObject(-1);
+    if(enabled) {
+        QPixmap cursor(32,32);
+        cursor.fill(Qt::transparent);
+        QPainter p(&cursor);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(QColor("#111820"),1.5,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        p.setBrush(Qt::white);
+        p.drawPolygon(QPolygonF{{1,1},{4,20},{8,15},{12,21},{15,19},{11,13},{17,12}});
+        p.setBrush(QColor("#182631")); p.setPen(QPen(QColor("#68d5ff"),1.5));
+        p.drawPolygon(QPolygonF{{23,15},{30,19},{30,26},{23,30},{16,26},{16,19}});
+        p.drawPolyline(QPolygonF{{16,19},{23,23},{30,19}}); p.drawLine(23,23,23,30);
+        p.end(); setCursor(QCursor(cursor,1,1)); setFocus();
+    } else unsetCursor();
+    overlay->update();
+    emit objectPickingChanged();
+}
+
 void Viewport::paintGizmos(QPainter &p) const {
+    if(pickingObject) {
+        p.save();
+        QFont font=p.font(); font.setPixelSize(13); p.setFont(font);
+        const QString message="Click an object to select it · Esc to cancel";
+        auto box=p.fontMetrics().boundingRect(message).adjusted(-12,-6,12,6);
+        box.moveCenter(QPoint(width()/2,height()-box.height()/2-8));
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QColor("#72818e")); p.setBrush(QColor(31,35,39,235)); p.drawRoundedRect(box,6,6);
+        p.setPen(Qt::white); p.drawText(box,Qt::AlignCenter,message); p.restore();
+    }
     if(selecting && lineSelection) paintPlane(p);
     if(!transformsObject(tool) || object<0) return;
     for(int i=0;i<4;++i) if(quad || i==1) {
@@ -769,6 +825,11 @@ void Viewport::mousePressEvent(QMouseEvent *e) {
     setFocus(); transition.stop();
     active=dragPane=paneAt(e->position()); previous=dragStart=e->position();
     dragOrigin=cameras[active]; dragButton=e->button();
+    if(pickingObject && dragButton==Qt::LeftButton) {
+        const int id=partAtFace(hitAt(e->position()));
+        if(id>=0) selectObject(id);
+        dragButton=Qt::NoButton; e->accept(); return;
+    }
     if(transformsObject(tool) && dragButton==Qt::LeftButton && e->modifiers()==Qt::NoModifier) {
         if(object>=0) moveAxis=MoveGizmo(cameras[active],paneRect(active,size()),(pivot-center)*scale,scale,shapeOf(tool)).hit(e->position());
         if(moveAxis>=0) drag=Drag::Transform;
@@ -851,6 +912,7 @@ void Viewport::mouseMoveEvent(QMouseEvent *e) {
     if(drag==Drag::Transform) {updateTransform(pos); return;}
     if (drag==Drag::None) {
         active=paneAt(pos);
+        if(pickingObject) { hoverObject(partAtFace(hitAt(pos))); return; }
         auto mode=changeFor(e->modifiers());
         if(selecting && (mode!=SelectionChange::None || changeMode!=SelectionChange::None || (!committed && !lineSelection)))
             queuePartInput(pos,hitAt(pos),mode);
@@ -916,6 +978,7 @@ bool Viewport::event(QEvent *e) {
         clearPlane();
     if(e->type()==QEvent::FocusOut && drag==Drag::Transform) cancelTransform();
     if(e->type()==QEvent::Leave || e->type()==QEvent::FocusOut) {
+        if(pickingObject) hoverObject(-1);
         // A pointer leaving the pane must not cancel a click already received.
         if(runningClick || std::ranges::any_of(partInputs,[](const auto &input){return input.click;})) {
             if(!partInputs.empty() && partInputs.back().hoverOnly()) partInputs.pop_back();
@@ -956,6 +1019,7 @@ bool Viewport::handleModifierKey(QKeyEvent *e,bool pressed) {
     e->accept(); return true;
 }
 void Viewport::keyPressEvent(QKeyEvent *e) {
+    if(pickingObject && e->key()==Qt::Key_Escape) {setObjectPicking(false); e->accept(); return;}
     if(e->key()==Qt::Key_Escape && (plane || drag==Drag::DrawLine)) {
         clearPlane(); e->accept(); return;
     }

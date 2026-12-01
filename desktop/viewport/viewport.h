@@ -17,7 +17,7 @@
 #include <unordered_set>
 
 namespace sc {
-enum class EditTool { None, Select, Cut, Move, Rotate, Scale };
+enum class EditTool { None, Select, Cut, Delete, Move, Rotate, Scale };
 enum class SelectionChange { None, Add, Remove };
 
 class Viewport : public QRhiWidget {
@@ -38,6 +38,10 @@ public:
     bool canCut() const;
     void selectObject(int id);
     void hoverObject(int id);
+    int deleteTarget() const { return committed ? object : -1; }
+    void setWholeDeleteMode(bool whole);
+    void setObjectPicking(bool enabled);
+    bool isPickingObject() const { return pickingObject; }
     void cancelTransform();
     void setSelectionOptions(SelectionOptions value) { selectionOptions=value; if(!committed) edit={}; clearHover(); }
     void setLineSelection(bool enabled);
@@ -47,6 +51,7 @@ public:
     bool isQuad() const { return quad; }
 signals:
     void activeObjectChanged(int id);
+    void objectPickingChanged();
     void selectionCommitted();
     void transformPreview(int id,PartTransform delta);
     void transformObject(int id,PartTransform delta);
@@ -93,6 +98,7 @@ private:
     PartTransform previewTransform;
     void updateTransform(QPointF pos);
     std::vector<int> objectFaces,listFaces;
+    bool wholeDeleteMode=false,pickingObject=false;
     bool objectFocused=false,hoverDirty=true,moveDirty=false;
     void activateObject(int id,bool focus);
     int partAtFace(int id) const;

@@ -67,11 +67,13 @@ void PreviewTile::paintEvent(QPaintEvent *) {
     p.setBrush(isChecked() ? QColor("#203548") : QColor("#292b2e"));
     p.drawRoundedRect(QRectF(rect()).adjusted(1,1,-1,-1),4,4);
     QRect area(4,4,width()-8,height()-captionHeight-8);
+    if(inlineLayout) area=QRect(7,(height()-24)/2,24,24);
     auto scaled=image.size().scaled(area.size(),Qt::KeepAspectRatio);
     QRect preview(QPoint(),scaled); preview.moveCenter(area.center());
     p.drawPixmap(cutLayout ? QRect(4,4,width()-8,74) : preview,image);
     auto f=font(); f.setPixelSize(12); p.setFont(f); p.setPen(Qt::white);
-    if(cutLayout) p.drawText(QRect(7,78,width()-14,19),Qt::AlignLeft|Qt::AlignVCenter,text());
+    if(inlineLayout) p.drawText(rect().adjusted(37,0,-16,0),Qt::AlignLeft|Qt::AlignVCenter,text());
+    else if(cutLayout) p.drawText(QRect(7,78,width()-14,19),Qt::AlignLeft|Qt::AlignVCenter,text());
     else p.drawText(QRect(4,height()-captionHeight-2,width()-8,captionHeight),Qt::AlignCenter|Qt::TextWordWrap,text());
     if(fileCount) {
         f.setPixelSize(9); f.setBold(true); p.setFont(f);

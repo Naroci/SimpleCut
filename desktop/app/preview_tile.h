@@ -21,6 +21,7 @@ class PreviewTile final : public QRadioButton {
 public:
     PreviewTile(const QString &title,QPixmap image,const QString &help,QSize size,int captionHeight,QWidget *parent=nullptr);
     void useCutLayout() { cutLayout=true; }
+    void useInlineLayout() { inlineLayout=true; }
     void setFileBadges(int count,const QString &extension);
 protected:
     bool hitButton(const QPoint &point) const override { return rect().contains(point); }
@@ -29,7 +30,7 @@ private:
     QPixmap image;
     int captionHeight,fileCount=0;
     QString extension;
-    bool cutLayout=false;
+    bool cutLayout=false,inlineLayout=false;
 };
 
 class PreviewChoices final : public QWidget {

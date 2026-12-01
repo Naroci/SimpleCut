@@ -9,6 +9,7 @@
 #include "preview_tile.h"
 #include <QListWidget>
 #include "cut_fill_picker.h"
+#include "delete_panel.h"
 #include <QSignalBlocker>
 #include <QKeyEvent>
 #include <algorithm>
@@ -41,7 +42,7 @@
 
 namespace sc {
 namespace {
-enum class Glyph { Cube, Folder, Minus, Max, Close, Sphere, Export, Collection, Clock, Undo, Redo, Pointer, Scissors, Move, Rotate, Scale, Object };
+enum class Glyph { Cube, Folder, Minus, Max, Close, Sphere, Export, Collection, Clock, Undo, Redo, Pointer, Scissors, Trash, Move, Rotate, Scale, Object };
 class Icon final : public QIconEngine {
 public:
     explicit Icon(Glyph glyph) : glyph(glyph) {}
@@ -87,6 +88,9 @@ public:
         case Glyph::Object:
             line({{16,3},{28,9},{28,23},{16,29},{4,23},{4,9},{16,3}});
             line({{4,9},{16,15},{28,9}}); line({{16,15},{16,29}}); break;
+        case Glyph::Trash:
+            line({{5,8},{27,8}}); line({{12,8},{12,5},{20,5},{20,8}});
+            line({{8,9},{9,27},{23,27},{24,9}}); line({{13,12},{13,23}}); line({{19,12},{19,23}}); break;
         case Glyph::Scissors:
             p->drawEllipse(QRectF(3,5,8,8)); p->drawEllipse(QRectF(3,19,8,8));
             line({{10,11},{27,24}}); line({{10,21},{27,7}}); break;
@@ -251,6 +255,7 @@ Window::Window() {
         b->setFixedHeight(54); b->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed); b->setCheckable(true); tools->addWidget(b); return b;
     };
     auto *cut=toolButton("cutTool","Cut",Glyph::Scissors);
+    auto *remove=toolButton("deleteTool","Delete",Glyph::Trash);
     auto *move=toolButton("moveTool","Move",Glyph::Move);
     auto *rotate=toolButton("rotateTool","Rotate",Glyph::Rotate);
     auto *scaleTool=toolButton("scaleTool","Scale",Glyph::Scale);
@@ -307,7 +312,7 @@ Window::Window() {
             });
         return toggle;
     };
-    auto *toolsToggle=panelHeader(0,tools,"Tools",{select,cut,move,rotate,scaleTool});
+    auto *toolsToggle=panelHeader(0,tools,"Tools",{select,cut,remove,move,rotate,scaleTool});
     panelHeader(2,listLayout,"Objects",{objects});
     listLayout->setStretch(1,1);
     listLayout->addStretch(0);
@@ -317,6 +322,7 @@ Window::Window() {
     connect(viewport,&Viewport::activeObjectChanged,this,[this](int id){QSignalBlocker guard(objects); objects->setCurrentRow(id);
         properties->setObject(model && id>=0 ? &model->parts.at(id) : nullptr,viewport->activeMetrics(),currentPath);});
     connect(viewport,&Viewport::selectionCommitted,this,[this]{
+        updateDeletePanel();
         if(busy || applyingHistory || history.empty()) return;
         auto state=history.current();
         state.selection=viewport->selectionBookmark();
@@ -338,6 +344,32 @@ Window::Window() {
             return GeometryEdit{GeometryPose(result.model),result.model,result.detached};
         });
     });
+    deletePanel=new DeletePanel(icon(Glyph::Object),icon(Glyph::Trash),viewport);
+    deletePanel->move(5,6);
+    connect(deletePanel,&DeletePanel::modeChanged,this,[this](bool whole) {
+        viewport->setWholeDeleteMode(whole);
+        updateDeletePanel();
+    });
+    connect(deletePanel,&DeletePanel::pickRequested,this,[this] {
+        viewport->setObjectPicking(!viewport->isPickingObject());
+    });
+    connect(viewport,&Viewport::objectPickingChanged,this,&Window::updateDeletePanel);
+    connect(viewport,&Viewport::quadChanged,this,[this](bool quad) {
+        deletePanel->move(5,quad?35:6);
+        if(deletePanel->isVisible()) deletePanel->fitToViewport();
+    });
+    connect(deletePanel,&DeletePanel::deleteRequested,this,[this](bool whole,CutFill fill) {
+        if(busy || !model || viewport->isPickingObject()) return;
+        int target=viewport->deleteTarget();
+        if(whole && target<0) return;
+        if(!whole && viewport->confirmedFaces().empty()) return;
+        std::vector<int> faces;
+        if(!whole) faces=viewport->confirmedFaces();
+        editModel([source=model,whole,target,faces=std::move(faces),fill] {
+            auto rest=whole?deleteObject(*source,target):deleteSelection(*source,faces,fill);
+            return GeometryEdit{GeometryPose(rest),rest,-1};
+        });
+    });
     connect(viewport,&Viewport::transformObject,this,[this](int id,PartTransform delta){
         if(busy || history.empty()) return;
         auto pose=history.current().geometry;
@@ -348,8 +380,12 @@ Window::Window() {
         editModel([pose,id]{return GeometryEdit{pose,pose.materialize(),id};});
     });
     auto toggleTool=[=,this](QToolButton *button,EditTool type,bool on) {
-        if(on) for(auto *other:{select,cut,move,rotate,scaleTool}) if(other!=button) other->setChecked(false);
+        if(on) for(auto *other:{select,cut,remove,move,rotate,scaleTool}) if(other!=button) other->setChecked(false);
         viewport->setTool(on?type:EditTool::None);
+        deletePanel->setVisible(remove->isChecked());
+        if(remove->isChecked()) {
+            updateDeletePanel(); deletePanel->fitToViewport(); deletePanel->raise();
+        }
         bool cutting=cut->isChecked(); cutPanel->setVisible(cutting);
         if(cutting) {
             tools->activate();
@@ -359,6 +395,7 @@ Window::Window() {
     };
     connect(select,&QToolButton::toggled,this,[=](bool on){toggleTool(select,EditTool::Select,on);});
     connect(cut,&QToolButton::toggled,this,[=](bool on){toggleTool(cut,EditTool::Cut,on);});
+    connect(remove,&QToolButton::toggled,this,[=](bool on){toggleTool(remove,EditTool::Delete,on);});
     connect(move,&QToolButton::toggled,this,[=](bool on){toggleTool(move,EditTool::Move,on);});
     connect(rotate,&QToolButton::toggled,this,[=](bool on){toggleTool(rotate,EditTool::Rotate,on);});
     connect(scaleTool,&QToolButton::toggled,this,[=](bool on){toggleTool(scaleTool,EditTool::Scale,on);});
@@ -406,6 +443,9 @@ Window::Window() {
     });
     connect(adjust,&QToolButton::toggled,this,syncMethod);
     connect(toolsToggle,&QToolButton::toggled,this,[=,this](bool expanded){
+        if(!expanded) viewport->setObjectPicking(false);
+        deletePanel->setVisible(expanded && remove->isChecked());
+        if(deletePanel->isVisible()) deletePanel->fitToViewport();
         syncMethod(); cutPanel->setVisible(expanded && cut->isChecked());
         if(cutPanel->isVisible()) placeCutPanel();
     });
@@ -452,10 +492,10 @@ Window::Window() {
         QWidget#shell {background:#69696b;}
         QWidget#title {background:#202124;}
         QWidget#toolRail {background:#242528; border-right:1px solid #64656a;}
-        QToolButton#selectionTool,QToolButton#cutTool,QToolButton#moveTool,QToolButton#rotateTool,QToolButton#scaleTool {background:transparent; color:white; border:1px solid transparent; border-radius:5px; font:12px Arial;}
+        QToolButton#selectionTool,QToolButton#cutTool,QToolButton#deleteTool,QToolButton#moveTool,QToolButton#rotateTool,QToolButton#scaleTool {background:transparent; color:white; border:1px solid transparent; border-radius:5px; font:12px Arial;}
         QToolButton#selectionSettings {color:#e6e8ec; background:transparent;border:0;text-align:left;font:bold 14px Arial;padding:6px 0 2px;}
-        QToolButton#selectionTool:hover,QToolButton#cutTool:hover,QToolButton#moveTool:hover,QToolButton#rotateTool:hover,QToolButton#scaleTool:hover {background:#35383b;}
-        QToolButton#selectionTool:checked,QToolButton#cutTool:checked,QToolButton#moveTool:checked,QToolButton#rotateTool:checked,QToolButton#scaleTool:checked {background:#087afa; border-color:#3895ff;}
+        QToolButton#selectionTool:hover,QToolButton#cutTool:hover,QToolButton#deleteTool:hover,QToolButton#moveTool:hover,QToolButton#rotateTool:hover,QToolButton#scaleTool:hover {background:#35383b;}
+        QToolButton#selectionTool:checked,QToolButton#cutTool:checked,QToolButton#deleteTool:checked,QToolButton#moveTool:checked,QToolButton#rotateTool:checked,QToolButton#scaleTool:checked {background:#087afa; border-color:#3895ff;}
         QWidget#objectBrowser {background:#242528;border-left:1px solid #505357;}
         QLabel#panelHeading {font:13px Arial;color:#d9dcdf;}
         QToolButton#toolsPanelToggle,QToolButton#objectsPanelToggle {color:#ededee;background:#292a2d;border:1px solid #53565a;border-radius:4px;}
@@ -466,13 +506,18 @@ Window::Window() {
         QListWidget#objects::item {height:27px;padding-left:4px;}
         QListWidget#objects::item:hover {background:#393c40;}
         QListWidget#objects::item:selected {background:#344e67;color:white;}
-        QFrame#methodPanel {background:#25272a;border:1px solid #666a70;border-radius:5px;}
-        QWidget#methodBody {background:#25272a;}
-        QFrame#methodPanel QLabel {color:#e5e7ec;font:13px Arial;}
+        QFrame#methodPanel,QFrame#deletePanel {background:#25272a;border:1px solid #666a70;border-radius:5px;}
+        QWidget#methodBody,QWidget#deleteBody {background:#25272a;}
+        QFrame#methodPanel QLabel,QFrame#deletePanel QLabel {color:#e5e7ec;font:13px Arial;}
         QFrame#cutPanel {background:#25272a;border:1px solid #595c61;border-radius:4px;}
         QFrame#cutPanel QLabel {color:#e0e1e3;font:14px Arial;}
         QFrame#cutPanel QPushButton {font:13px Arial;background:#303236;border:1px solid #62656a;border-radius:3px;padding:5px;}
         QFrame#cutPanel QPushButton:disabled {color:#888;}
+        QFrame#deletePanel QPushButton {font:13px Arial;background:#292b2f;border:1px solid #62656a;border-radius:4px;padding:6px;}
+        QFrame#deletePanel QPushButton:hover:enabled {background:#393c40;}
+        QFrame#deletePanel QPushButton#executeDelete:enabled {border-color:#be5254;}
+        QFrame#deletePanel QPushButton:disabled {color:#85888e;}
+        QFrame#deletePanel QPushButton#deleteTarget {text-align:left;}
         QWidget#bar {background:#2a2b2d; border-bottom:1px solid #707075;}
         QLabel,QPushButton {color:#f5f5f5; font-family:Arial,"Liberation Sans",sans-serif; font-size:18px;}
         QLabel#name {font-size:20px;}
@@ -527,6 +572,13 @@ bool Window::eventFilter(QObject *obj,QEvent *event) {
     }
     auto *w=qobject_cast<QWidget*>(obj);
     if (!w || w->window()!=this) return false;
+    if(viewport->isPickingObject()) {
+        if(event->type()==QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key()==Qt::Key_Escape) {
+            viewport->setObjectPicking(false); return true;
+        }
+        if(event->type()==QEvent::Enter && w!=viewport && !w->testAttribute(Qt::WA_TransparentForMouseEvents))
+            viewport->hoverObject(-1);
+    }
     if (palette && palette->isVisible()) {
         if (event->type()==QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key()==Qt::Key_Escape) {
             appearanceButton->setChecked(false); return true;
@@ -558,6 +610,12 @@ void Window::refreshObjects() {
         item->setToolTip(part.name);
     }
 }
+void Window::updateDeletePanel() {
+    const int id=viewport->deleteTarget();
+    const bool valid=model && id>=0 && size_t(id)<model->parts.size();
+    deletePanel->setTarget(valid?model->parts[id].name:QString(),valid,!viewport->confirmedFaces().empty(),
+                           model && !model->parts.empty(),viewport->isPickingObject());
+}
 void Window::restoreState(int index) {
     const auto &target=history.at(index);
     applyingHistory=true;
@@ -566,6 +624,7 @@ void Window::restoreState(int index) {
     viewport->setAppearance(target.appearance);
     properties->setBaseColor(target.appearance.baseColor);
     executeCut->setEnabled(viewport->canCut());
+    updateDeletePanel();
     history.seek(index); updateHistoryButtons();
     applyingHistory=false;
 }
@@ -627,6 +686,8 @@ void Window::updateHistoryButtons() {
     redoButton->setEnabled(!busy && !history.empty() && history.index()<history.last());
 }
 void Window::setBusy(bool value) {
+    if(value) viewport->setObjectPicking(false);
+    updateDeletePanel();
     busy=value; viewport->setEnabled(!value); objects->setEnabled(!value);
     setCursor(value?Qt::WaitCursor:Qt::ArrowCursor); updateHistoryButtons();
 }
@@ -669,7 +730,7 @@ void Window::openPath(const QString &path) {
     }));
 }
 void Window::exportFile(bool collectionOnly) {
-    if (busy || !model) return;
+    if (busy || !model || model->parts.empty()) return;
     QWidget shade(this);
     shade.setAttribute(Qt::WA_StyledBackground);
     shade.setStyleSheet("background:rgba(0,0,0,72);");

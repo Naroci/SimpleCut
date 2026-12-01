@@ -9,6 +9,7 @@ class QLabel;
 class QPushButton;
 namespace sc {
 class Viewport;
+class DeletePanel;
 class ObjectProperties;
 class LoadingOverlay;
 class AppearancePalette;
@@ -41,6 +42,8 @@ private:
     bool busy = false;
     QListWidget *objects=nullptr;
     QPushButton *executeCut;
+    DeletePanel *deletePanel=nullptr;
+    void updateDeletePanel();
     void refreshObjects();
     struct GeometryEdit {
         GeometryPose pose;

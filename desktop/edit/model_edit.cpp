@@ -149,11 +149,12 @@ std::vector<Ring> cutRims(const Part &source,std::span<const Id> indices,size_t 
 // Copy complete original polygons for OBJ and wireframe. Only a polygon
 // crossed by the selection needs the renderer's triangulation.
 void copyPolygons(const Part &src,std::span<const Id> indices,size_t base,
-                  const std::vector<bool> &selected,size_t first,SurfaceSide (&sides)[2]) {
+                  const std::vector<bool> &selected,size_t first,SurfaceSide (&sides)[2],bool keepSelected) {
     size_t f=0,corner=0;
     // Stamp polygon membership once, including for large imported n-gons.
     std::vector<size_t> polygon(src.positions.size());
     auto copyTriangle=[&](size_t face) {
+        if(selected[first+face] && !keepSelected) return;
         auto &out=sides[selected[first+face]];
         out.part.faceSizes.push_back(3);
         for(int k=0;k<3;++k)
@@ -179,7 +180,7 @@ void copyPolygons(const Part &src,std::span<const Id> indices,size_t base,
             }
         }
         if(!matches) break;
-        if(intact) {
+        if(intact && (keepSelected || !side)) {
             auto &out=sides[side];
             out.part.faceSizes.push_back(count);
             for(auto id:corners) out.part.corners.push_back(Id(out.local[id]));
@@ -193,16 +194,23 @@ void copyPolygons(const Part &src,std::span<const Id> indices,size_t base,
     for(;f<indices.size()/3;++f) copyTriangle(f);
 }
 
+void appendOriginal(Model &result,const Model &source,const Part &part,size_t first,size_t base) {
+    auto indices=std::span(source.triangles).subspan(first,part.triangleIndexCount);
+    std::vector<Id> local;
+    local.reserve(indices.size());
+    for(Id index:indices) local.push_back(Id(index-base));
+    appendPart(result,part,local);
 }
 
-CutResult cutSelection(const Model &source,std::span<const int> selection,CutFill fill) {
+CutResult partitionSelection(const Model &source,std::span<const int> selection,CutFill fill,bool keepSelected) {
     std::vector<bool> selected(source.triangles.size()/3);
     size_t marked=0;
     for(int id:selection) {
         if(id<0 || size_t(id)>=selected.size()) throw std::runtime_error("This selection belongs to a different model.");
         if(!selected[id]) {selected[id]=true; ++marked;}
     }
-    if(!marked || marked==selected.size()) throw std::runtime_error("Select part of the model to separate it.");
+    if(!marked) throw std::runtime_error("Select faces first.");
+    if(keepSelected && marked==selected.size()) throw std::runtime_error("Select part of the model to separate it.");
     CutResult result{std::make_shared<Model>(),-1};
     std::set<QString> names;
     for(auto &p:source.parts) names.insert(p.name);
@@ -211,10 +219,8 @@ CutResult cutSelection(const Model &source,std::span<const int> selection,CutFil
         size_t end=first+part.triangleIndexCount/3;
         size_t count=std::count(selected.begin()+first,selected.begin()+end,true);
         if(count==0 || count==end-first) {
-            std::vector<Id> local;
-            for(size_t i=first*3;i<end*3;++i) local.push_back(Id(source.triangles[i]-base));
-            if(count && result.detached<0) result.detached=int(result.model->parts.size());
-            appendPart(*result.model,part,local);
+            if(keepSelected && count && result.detached<0) result.detached=int(result.model->parts.size());
+            if(!count || keepSelected) appendOriginal(*result.model,source,part,first*3,base);
         } else {
             auto stem=(part.name.isEmpty()?QString("Mesh"):part.name)+"_Selection";
             auto name=stem;
@@ -222,25 +228,52 @@ CutResult cutSelection(const Model &source,std::span<const int> selection,CutFil
             names.insert(name);
             SurfaceSide sides[]{SurfaceSide(part,part.name),SurfaceSide(part,name)};
             for(size_t i=first;i<end;++i) {
+                // A capped deletion needs both sets of rim vertices. An open deletion only needs the survivor.
+                if(selected[i] && !keepSelected && fill==CutFill::Open) continue;
                 Triangle original;
                 for(int k=0;k<3;++k) original[k]=Id(source.triangles[3*i+k]-base);
                 int side=selected[i];
                 sides[side].triangle(part,original);
             }
             auto indices=std::span(source.triangles).subspan(first*3,(end-first)*3);
-            copyPolygons(part,indices,base,selected,first,sides);
+            copyPolygons(part,indices,base,selected,first,sides,keepSelected);
             if(fill!=CutFill::Open) {
                 std::vector<QVector3D> points;
                 auto rings=cutRims(part,indices,base,selected,first,sides,points);
                 const auto patch=capRings(points,std::move(rings),fill);
                 sides[0].appendCap(points,patch,true,fill);
-                sides[1].appendCap(points,patch,false,fill);
+                if(keepSelected) sides[1].appendCap(points,patch,false,fill);
             }
             appendPart(*result.model,std::move(sides[0].part),sides[0].triangles);
-            if(result.detached<0) result.detached=int(result.model->parts.size());
-            appendPart(*result.model,std::move(sides[1].part),sides[1].triangles);
+            if(keepSelected) {
+                if(result.detached<0) result.detached=int(result.model->parts.size());
+                appendPart(*result.model,std::move(sides[1].part),sides[1].triangles);
+            }
         }
         first=end; base+=part.positions.size();
+    }
+    return result;
+}
+
+} // namespace
+
+CutResult cutSelection(const Model &source,std::span<const int> selection,CutFill fill) {
+    return partitionSelection(source,selection,fill,true);
+}
+
+std::shared_ptr<Model> deleteSelection(const Model &source,std::span<const int> selection,CutFill fill) {
+    return partitionSelection(source,selection,fill,false).model;
+}
+
+std::shared_ptr<Model> deleteObject(const Model &source,int object) {
+    if(object<0 || size_t(object)>=source.parts.size()) throw std::runtime_error("Select an object first.");
+    auto result=std::make_shared<Model>();
+    size_t first=0,base=0;
+    for(size_t i=0;i<source.parts.size();++i) {
+        const auto &part=source.parts[i];
+        if(i!=size_t(object)) appendOriginal(*result,source,part,first,base);
+        first+=part.triangleIndexCount;
+        base+=part.positions.size();
     }
     return result;
 }
@@ -274,6 +307,7 @@ std::shared_ptr<Model> transformedModel(const Model &source,const QMap<int,PartT
         }
         base+=part.positions.size();
     }
+    if(result->vertices.empty()) return result;
     result->minimum=result->maximum=result->vertices.front().position;
     for(auto &v:result->vertices) for(int a=0;a<3;++a) {
         result->minimum[a]=std::min(result->minimum[a],v.position[a]);

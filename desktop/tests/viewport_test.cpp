@@ -373,6 +373,175 @@ private slots:
         QCOMPARE(reopened->parts.front().faceSizes,rest.faceSizes);
     }
 
+    void deleteFacesAndWholeParts() {
+        sc::Part tetra;
+        tetra.name="Body";
+        tetra.positions={{0,0,0},{1,0,0},{0,1,0},{0,0,1}};
+        tetra.corners={0,2,1,0,1,3,1,2,3,2,0,3}; tetra.faceSizes.assign(4,3);
+        sc::Model source;
+        for(QString name:{"Body","Plate","Base"}) {
+            tetra.name=name; sc::appendPart(source,tetra,tetra.corners);
+        }
+        for(auto fill:{sc::CutFill::Open,sc::CutFill::Follow,sc::CutFill::Flat}) {
+            // One face of Body and every face of Plate. Base shares their coordinates.
+            auto rest=sc::deleteSelection(source,std::array{0,4,5,6,7},fill);
+            QCOMPARE(rest->parts.size(),2U);
+            QCOMPARE(rest->parts[0].name,"Body");
+            QCOMPARE(rest->parts[0].triangleIndexCount,fill==sc::CutFill::Open?9U:12U);
+            QCOMPARE(rest->parts[1].name,"Base");
+            QCOMPARE(rest->parts[1].positions,source.parts[2].positions);
+            QCOMPARE(rest->parts[1].corners,source.parts[2].corners);
+        }
+        auto rest=sc::deleteObject(source,1);
+        QCOMPARE(rest->parts.size(),2U);
+        QCOMPARE(rest->parts[1].name,"Base");
+        rest=sc::deleteObject(*rest,0);
+        auto empty=sc::deleteSelection(*rest,std::array{0,1,2,3},sc::CutFill::Follow);
+        QVERIFY(empty->parts.empty() && empty->triangles.empty() && empty->vertices.empty());
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error,sc::deleteObject(*rest,1));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error,sc::deleteSelection(*rest,std::array{-1},sc::CutFill::Open));
+    }
+
+    void pickDeleteAndRestoreInEveryPane() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("Target.obj");
+        QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("o Shoulder\nv -1 -1 -1\nv 1 -1 -1\nv 0 1 -1\nv 0 0 1\n"
+                   "f 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n");
+        file.close();
+        sc::Window window; window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window)); window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view=window.findChild<sc::Viewport*>();
+        auto *objects=window.findChild<QListWidget*>("objects");
+        window.openPath(path); QTRY_COMPARE(objects->count(),1);
+        const QString name=objects->item(0)->text();
+        auto *remove=window.findChild<QToolButton*>("deleteTool");
+        remove->click();
+        auto *apply=window.findChild<QPushButton*>("executeDelete");
+        auto *target=window.findChild<QPushButton*>("deleteTarget");
+        auto *modes=window.findChild<sc::PreviewChoices*>("deleteMode");
+        QVERIFY(!apply->isEnabled()); modes->group->button(1)->click();
+        QCOMPARE(target->text(),"Select Object");
+        QVERIFY(!apply->isEnabled());
+        QSignalSpy errors(view,&sc::Viewport::graphicsError);
+        target->click(); QVERIFY(view->isPickingObject());
+        QTest::mouseClick(view,Qt::LeftButton,{},QPoint(view->width()-3,view->height()-3));
+        QVERIFY(view->isPickingObject()); QVERIFY(view->confirmedFaces().empty());
+        QTest::keyClick(view,Qt::Key_Escape); QVERIFY(!view->isPickingObject());
+        for(int pane=-1;pane<4;++pane) {
+            view->setQuad(pane>=0);
+            const QPoint center=pane<0 ? view->rect().center() :
+                QPoint((1+2*(pane%2))*view->width()/4,(1+2*(pane/2))*view->height()/4);
+            const auto before=view->selectionBookmark();
+            target->click(); QVERIFY(view->isPickingObject());
+            QCOMPARE(view->cursor().shape(),Qt::BitmapCursor);
+            QVERIFY(!apply->isEnabled());
+            QTest::mouseMove(view,center);
+            QCOMPARE(view->selectionBookmark(),before);
+            QTest::mouseClick(view,Qt::LeftButton,{},center);
+            QVERIFY(!view->isPickingObject());
+            QCOMPARE(view->confirmedFaces().size(),4U);
+            QCOMPARE(target->text(),name); QVERIFY(apply->isEnabled());
+            QCOMPARE(objects->count(),1);
+        }
+        apply->click(); QTRY_COMPARE(objects->count(),0);
+        QVERIFY(!apply->isEnabled() && !target->isEnabled());
+        QCOMPARE(target->text(),"Select Object");
+        QTest::keyClick(view,Qt::Key_Z,Qt::ControlModifier);
+        QTRY_COMPARE(objects->count(),1);
+        QCOMPARE(target->text(),name); QCOMPARE(view->confirmedFaces().size(),4U);
+        QTest::keyClick(view,Qt::Key_Y,Qt::ControlModifier);
+        QTRY_COMPARE(objects->count(),0);
+        QVERIFY(view->confirmedFaces().empty()); QVERIFY(view->grabFramebuffer().size().isValid());
+        QCOMPARE(errors.count(),0);
+    }
+
+    void deleteShoulderFromBody() {
+        sc::Window window;
+        window.findChild<QToolButton*>("propertiesToggle")->setChecked(false);
+        window.resize(1440,896);
+        window.show(); QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.activateWindow(); QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto *view=window.findChild<sc::Viewport*>();
+        auto *objects=window.findChild<QListWidget*>("objects");
+        window.openPath(":/models/Grabensoldat.stl");
+        QTRY_COMPARE_WITH_TIMEOUT(objects->count(),1,20000);
+        window.findChild<QToolButton*>("selectionTool")->click();
+        auto model=sc::readModel(":/models/Grabensoldat.stl");
+        const auto center=(model->maximum+model->minimum)*.5f;
+        const auto half=(model->maximum-model->minimum)*.5f;
+        const float scale=1.f/std::max({half.x(),half.y(),half.z()});
+        // Locate the same shoulder face independently of window aspect ratio.
+        sc::Camera reference;
+        const float aspect=802.f/759.f;
+        reference.frame(*model,center,scale,aspect);
+        auto eye=reference.target+reference.backward()*reference.distance;
+        auto ray=-reference.backward()+sc::Camera::tangent(aspect)*
+            (reference.right()*((2*315.f/802-1)*aspect)+reference.up()*(1-2*186.f/759));
+        sc::MeshSelection mesh(*model);
+        const int face=mesh.pick(eye,ray.normalized());
+        QVERIFY(face>=0);
+        QVector3D point;
+        for(int i=0;i<3;++i) point+=model->vertices[model->triangles[face*3+i]].position/3;
+        sc::Camera camera;
+        camera.frame(*model,center,scale,float(view->width())/view->height());
+        sc::MoveGizmo projected(camera,view->rect(),(point-center)*scale,scale);
+        QPoint plate=projected.origin.toPoint();
+        QTest::mouseClick(view,Qt::LeftButton,{},plate);
+        QVERIFY(view->canCut());
+        const auto selection=view->selectionBookmark();
+        auto *remove=window.findChild<QToolButton*>("deleteTool");
+        auto *apply=window.findChild<QPushButton*>("executeDelete");
+        remove->click();
+        auto *panel=window.findChild<sc::PreviewPanel*>("deletePanel");
+        QTRY_VERIFY(!panel->horizontalScrollBar()->isVisible());
+        QTRY_VERIFY(!panel->verticalScrollBar()->isVisible());
+        for(int mode:{0,1,2}) {
+            auto *tile=window.findChild<QRadioButton*>(QString("deletePreview%1").arg(mode));
+            QVERIFY(tile->isVisible()); tile->click(); QVERIFY(tile->isChecked());
+            QVERIFY(apply->isEnabled());
+            if(mode==0 && !qEnvironmentVariableIsEmpty("SIMPLECUT_CAPTURE_DIR")) {
+                view->grabFramebuffer();
+                QVERIFY(window.grab().save(QDir(qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR")).filePath("delete-faces.png")));
+            }
+            apply->click(); QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
+            QCOMPARE(objects->count(),1); QVERIFY(view->confirmedFaces().empty());
+            QVERIFY(!apply->isEnabled());
+            QTest::keyClick(view,Qt::Key_Z,Qt::ControlModifier); QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(),20000);
+            QCOMPARE(view->selectionBookmark(),selection);
+        }
+        window.findChild<QToolButton*>("cutTool")->click();
+        window.findChild<QPushButton*>("executeCut")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(objects->count(),2,20000);
+        auto plateName=objects->item(1)->text();
+        auto bodyName=objects->item(0)->text();
+        view->selectObject(0); remove->click();
+        window.findChild<sc::PreviewChoices*>("deleteMode")->group->button(1)->click();
+        auto *target=window.findChild<QPushButton*>("deleteTarget");
+        QCOMPARE(target->text(),bodyName);
+        target->click();
+        QVERIFY(!view->childAt(plate) || view->childAt(plate)->testAttribute(Qt::WA_TransparentForMouseEvents));
+        QTest::mouseMove(view,plate+QPoint(3,2));
+        QTest::mouseMove(view,plate);
+        QCOMPARE(objects->currentRow(),0);
+        if(!qEnvironmentVariableIsEmpty("SIMPLECUT_CAPTURE_DIR")) {
+            QTest::qWait(120);
+            auto shot=window.grab();
+            const auto cursor=view->cursor();
+            QPainter p(&shot);
+            p.drawPixmap(view->mapTo(&window,plate)-cursor.hotSpot(),cursor.pixmap()); p.end();
+            QVERIFY(shot.save(QDir(qEnvironmentVariable("SIMPLECUT_CAPTURE_DIR")).filePath("delete-pick.png")));
+        }
+        QTest::mouseClick(view,Qt::LeftButton,{},plate);
+        QCOMPARE(target->text(),plateName);
+        QCOMPARE(objects->currentRow(),1);
+        apply->click(); QTRY_COMPARE_WITH_TIMEOUT(objects->count(),1,20000);
+        QCOMPARE(objects->item(0)->text(),bodyName);
+        QTest::keyClick(view,Qt::Key_Z,Qt::ControlModifier); QTRY_COMPARE_WITH_TIMEOUT(objects->count(),2,20000);
+        QCOMPARE(target->text(),plateName);
+    }
+
     void nonPlanarCutStaysClosed() {
         sc::Model source;
         sc::Part part;

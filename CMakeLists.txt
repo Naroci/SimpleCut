@@ -82,7 +82,7 @@ foreach(shader grid.vert grid.frag surface.vert surface.frag outline.vert outlin
 endforeach()
 qt_add_resources(simplecut_view shaders PREFIX "/shaders" BASE "${CMAKE_CURRENT_BINARY_DIR}/shaders" FILES ${shaders})
 qt_add_resources(simplecut_view navigation PREFIX "/navigation" BASE desktop/assets FILES desktop/assets/blender-navigation.json)
-add_library(simplecut_ui STATIC desktop/app/preview_tile.cpp desktop/app/loading_overlay.cpp desktop/app/object_properties.cpp desktop/app/cut_fill_picker.cpp desktop/app/selection_panel.cpp desktop/app/export_dialog.cpp desktop/app/window.cpp desktop/app/appearance_palette.cpp)
+add_library(simplecut_ui STATIC desktop/app/preview_tile.cpp desktop/app/loading_overlay.cpp desktop/app/object_properties.cpp desktop/app/cut_fill_picker.cpp desktop/app/delete_panel.cpp desktop/app/selection_panel.cpp desktop/app/export_dialog.cpp desktop/app/window.cpp desktop/app/appearance_palette.cpp)
 target_link_libraries(simplecut_ui PUBLIC simplecut_view simplecut_io PRIVATE Qt6::Concurrent)
 qt_add_resources(simplecut_ui option_previews PREFIX "/previews" BASE desktop/assets/previews FILES
     desktop/assets/previews/automatic.png
