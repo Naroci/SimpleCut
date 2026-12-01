@@ -67,7 +67,7 @@ History covers confirmed selections, cuts, deletions, object transforms, shaders
 
 ## Files and appearance
 
-SimpleCut imports static meshes, evaluates scene instances and their world transforms, and works internally in millimeters. glTF uses meters, FBX uses its scene units and 3MF declares its units. Unitless STL, OBJ and PLY coordinates are interpreted as millimeters. Keep external BIN buffers with incoming glTF files. The bundled meshoptimizer 1.3 decoder reads glTF and GLB buffer views compressed with `EXT_meshopt_compression`. Multi-part 3MF builds resolve mesh references within the package and retain component placement.
+SimpleCut imports static meshes, evaluates scene instances and their world transforms, and works internally in millimeters. glTF uses meters, FBX uses its scene units and 3MF declares its units. Unitless STL, OBJ and PLY coordinates are interpreted as millimeters. Open numbered Blender backups such as `.blend1` by dropping the file into the viewport or choosing **All Files** in the Open dialog. Keep external BIN buffers with incoming glTF files. The bundled meshoptimizer 1.3 decoder reads glTF and GLB buffer views compressed with `EXT_meshopt_compression`. Multi-part 3MF builds resolve mesh references within the package and retain component placement.
 
 | Format | Export behavior |
 | --- | --- |

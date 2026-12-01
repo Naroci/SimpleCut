@@ -97,6 +97,11 @@ int main(int argc, char **argv) {
                 if (suffix == "blend" && !app.arguments().contains("--blend")) continue;
                 const auto filename=target.filePath("Modell."+suffix);
                 writeModel(*model,filename,QColor("#4080c0"));
+                if(suffix=="blend") {
+                    auto backup=dir.filePath("Backup.blend1");
+                    check(QFile::copy(filename,backup),"create Blender backup fixture");
+                    check(readModel(backup)->triangles.size()==model->triangles.size(),"import numbered Blender backup");
+                }
                 auto reopened=readModel(filename);
                 const auto error=(reopened->minimum-model->minimum).length()+(reopened->maximum-model->maximum).length();
                 if(reopened->triangles.size()!=model->triangles.size() || error>1e-3f)

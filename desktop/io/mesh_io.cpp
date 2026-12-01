@@ -187,7 +187,10 @@ void writeStl(const Model &model, QIODevice &device) {
 
 std::shared_ptr<Model> readModel(const QString &path) {
     const auto suffix = QFileInfo(path).suffix().toLower().toLatin1();
-    if(suffix=="blend") return readBlend(path);
+    // Blender appends its backup generation to the original extension (e.g. .blend1).
+    if(suffix=="blend" || (suffix.startsWith("blend") && suffix.size()>5 &&
+       std::all_of(suffix.begin()+5,suffix.end(),[](char c){return c>='0' && c<='9';})))
+        return readBlend(path);
     if(suffix=="ply" || suffix=="gltf" || suffix=="glb" || suffix=="3mf" || suffix=="fbx")
         return readSceneModel(path,QString::fromLatin1(suffix));
     if(suffix!="obj" && suffix!="stl") fail("Unsupported 3D file format: "+QString::fromLatin1(suffix));
