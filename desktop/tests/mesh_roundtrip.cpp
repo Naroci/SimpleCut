@@ -28,6 +28,17 @@ int main(int argc, char **argv) {
             auto package=readModel(dir.filePath("Baugruppe.3mf"));
             check(package->parts.size()==2 && package->triangles.size()==6,"3MF component instances");
             check((package->maximum-QVector3D(76.2f,25.4f,0)).length()<.001f,"3MF inch unit and component placement");
+            for(auto file:{"Compressed.glb","Compressed.gltf"}) {
+                auto decoded=readModel(dir.filePath(file));
+                check(decoded->triangles.size()==3 && decoded->vertices.size()==3,"meshopt triangle");
+                check((decoded->maximum-QVector3D(1000,0,1000)).length()<.001f,"meshopt exponential filter");
+                for(auto &v:decoded->vertices)
+                    check((v.normal-QVector3D(0,-1,0)).length()<.001f,"meshopt signed normalized normals");
+            }
+            bool invalidRangeRejected=false;
+            try { readModel(dir.filePath("Invalid.gltf")); }
+            catch(const std::exception &) { invalidRangeRejected=true; }
+            check(invalidRangeRejected,"invalid compressed range must fail");
             auto external=readModel(dir.filePath("Production.3mf"));
             check(external->parts.size()==2 && external->triangles.size()==6,"3MF external instances");
             check(external->parts[0].name=="Plate" && (external->maximum-QVector3D(51.8f,1,0)).length()<.001f,

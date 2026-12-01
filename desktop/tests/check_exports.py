@@ -116,6 +116,46 @@ def write_scene_fixtures(directory):
               <vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles>
               <triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build/></model>''')
 
+def write_meshopt_fixture(directory):
+    # Encoded with meshoptimizer 1.3. One XY triangle with quantized +Z normals.
+    streams = [
+        bytes.fromhex("a1fafaea00080700ca0000000800ca0000ca00000000000000000000000000890000008900000089000000"),
+        bytes.fromhex("a1aa0000000000000000000000000000000000000000007f0000"),
+        bytes.fromhex("e1f0007687566778a9866589689801690000"),
+    ]
+    payload = bytearray()
+    views = []
+    for stream, stride, mode, filt in zip(streams, (12, 4, 2), ("ATTRIBUTES", "ATTRIBUTES", "TRIANGLES"),
+                                        ("EXPONENTIAL", "NONE", "NONE")):
+        payload.extend(bytes(-len(payload) % 4))
+        ext = dict(buffer=0, byteOffset=len(payload), byteLength=len(stream), count=3,
+                   byteStride=stride, mode=mode, filter=filt)
+        view = dict(buffer=1, byteOffset=sum(v["byteLength"] for v in views), byteLength=stride*3,
+                    extensions={"EXT_meshopt_compression": ext})
+        if mode == "ATTRIBUTES":
+            view["byteStride"] = stride
+        views.append(view)
+        payload.extend(stream)
+    doc = dict(asset={"version": "2.0"}, extensionsUsed=["KHR_mesh_quantization", "EXT_meshopt_compression"],
+               extensionsRequired=["EXT_meshopt_compression", "KHR_mesh_quantization"],
+               buffers=[{"byteLength": len(payload)}, {"byteLength": 54, "extensions": {
+                   "EXT_meshopt_compression": {"fallback": True}}}], bufferViews=views,
+               accessors=[dict(bufferView=0, componentType=5126, count=3, type="VEC3", min=[0,0,0], max=[1,1,0]),
+                          dict(bufferView=1, componentType=5120, count=3, type="VEC3", normalized=True),
+                          dict(bufferView=2, componentType=5123, count=3, type="SCALAR")],
+               meshes=[{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2}]}],
+               nodes=[{"mesh": 0}], scenes=[{"nodes": [0]}], scene=0)
+    header = json.dumps(doc).encode()
+    header += b" " * (-len(header) % 4)
+    data = payload + bytes(-len(payload) % 4)
+    (directory / "Compressed.glb").write_bytes(struct.pack("<4sIIII", b"glTF", 2, 28+len(header)+len(data),
+            len(header), 0x4E4F534A) + header + struct.pack("<II", len(data), 0x004E4942) + data)
+    doc["buffers"][0]["uri"] = "compressed%20mesh.bin"
+    (directory / "compressed mesh.bin").write_bytes(payload)
+    (directory / "Compressed.gltf").write_text(json.dumps(doc))
+    views[0]["extensions"]["EXT_meshopt_compression"]["byteLength"] = len(payload) + 1
+    (directory / "Invalid.gltf").write_text(json.dumps(doc))
+
 
 if __name__ == "__main__":
     fixture, *blender = sys.argv[1:]
@@ -124,6 +164,7 @@ if __name__ == "__main__":
         env = dict(os.environ, SIMPLECUT_BLENDER=blender[0]) if blender else None
         subprocess.run([fixture, temp, "--matrix"] + (["--blend"] if blender else []), env=env, check=True)
         write_scene_fixtures(directory)
+        write_meshopt_fixture(directory)
         subprocess.run([fixture, "--scene-fixtures", temp], env=env, check=True)
         check_ply(directory / "Modell.ply")
         check_3mf(directory / "Modell.3mf")

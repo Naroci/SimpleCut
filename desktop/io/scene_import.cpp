@@ -1,5 +1,6 @@
 #include "scene_import.h"
 #include "production_3mf.h"
+#include "meshopt_gltf.h"
 #include <assimp/Importer.hpp>
 #include <assimp/material.h>
 #include <assimp/postprocess.h>
@@ -108,7 +109,11 @@ std::shared_ptr<Model> readSceneModel(const QString &path,const QString &format)
     }
     Assimp::Importer reader;
     const auto flags=aiProcess_JoinIdenticalVertices|aiProcess_GenSmoothNormals|aiProcess_ValidateDataStructure;
-    auto scene=reader.ReadFile(QFileInfo(path).absoluteFilePath().toUtf8().constData(),flags);
+    QByteArray unpacked;
+    if(format=="gltf" || format=="glb") unpacked=unpackMeshoptGltf(path,format=="glb");
+    auto scene=unpacked.isEmpty() ? reader.ReadFile(QFileInfo(path).absoluteFilePath().toUtf8().constData(),flags)
+                                  : reader.ReadFileFromMemory(unpacked.constData(),unpacked.size(),flags,"glb");
+    unpacked.clear();
     if(!scene) throw std::runtime_error(reader.GetErrorString());
     std::vector<MeshData> meshes(scene->mNumMeshes);
     for(unsigned i=0;i<scene->mNumMeshes;++i) {
