@@ -45,6 +45,18 @@ The **Objects** list now contains the body and the shoulder plate. Hover over a 
 
 Use the **Undo** and **Redo** arrows after **Export Collection**, or press **Ctrl + Z** and **Ctrl + Y**. To refine the original face selection, undo the move and then the cut. History holds up to 4,096 steps per open document, subject to a memory budget for large mesh edits.
 
+## Delete faces or a whole object
+
+**Selected Faces** uses the selection you confirmed with **Select**. Choose **Delete**, pick **Open**, **Follow Shape** or **Flat Fill** for the remaining surface, then click **Delete Selected Faces**.
+
+![Delete options for the selected shoulder faces and the remaining surface](docs/bilder/delete-faces.png)
+
+**Whole Object** removes one complete object, including disconnected pieces. To delete the separated shoulder plate, choose **Whole Object**, click the **Target** field (it reads **Select Object** when empty), then hover over the plate in any viewport. Its light blue outline identifies the target. Click the plate to select it, check its name, then click **Delete Object**. Press **Esc** to cancel picking.
+
+![Picking the detached shoulder plate with the cube cursor and light blue hover outline](docs/bilder/delete-pick.png)
+
+**Ctrl + Z** restores the geometry and selection. **Ctrl + Y** repeats the deletion.
+
 ## Select one side of a line
 
 Choose the target in **Objects**, activate **Select**, and set **Selection Method** to **Line Half**. Drag a line across the model in any pane. It defines a plane through the depth of that view. Move the pointer to either side to preview its faces in yellow.

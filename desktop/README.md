@@ -18,6 +18,7 @@ SimpleCut is a C++20 desktop model editor built with Qt 6.10.2 Widgets, QRhi and
 | Select part | Activate **Select**, hover, adjust with the wheel and left-click. |
 | Add faces | Hold Shift, adjust the green preview with the wheel, then Shift + left-click. |
 | Remove faces | Hold Ctrl + Shift, adjust the red preview with the wheel, then Ctrl + Shift + left-click. |
+| Delete faces or an object | Choose **Delete → Selected Faces** or **Whole Object**. Click **Target** to pick an object in any viewport, then click the delete button. |
 | Undo / redo | Click the arrows after **Export Collection**, or use Ctrl + Z / Ctrl + Y. Ctrl + Shift + Z also redoes. |
 | Recent models | Click the clock before **Open** to reopen a recently imported file. |
 | Workspace panels | Drag a sidebar divider to resize it. Click the arrow inside **Tools**, **Objects** or **Properties** to collapse or expand that panel. |
@@ -62,7 +63,7 @@ Click an **Objects** row to activate it, hover to see its outline in every view,
 
 Expand **Properties** under the viewport for the active object's name, world-space bounding-box center, dimensions, rotation, unique vertex positions, triangle count, material and source. It shows lengths in centimeters when the object's extent reaches 100 mm. Properties update during transforms.
 
-History covers confirmed selections, cuts, object transforms, shaders, lighting, wireframe and base color. Each open document holds up to 4,096 steps with roughly 512 MiB budgeted for older states. Large mesh edits can evict earlier steps. Editing after Undo starts a new branch of history. Opening a model starts a new history.
+History covers confirmed selections, cuts, deletions, object transforms, shaders, lighting, wireframe and base color. Each open document holds up to 4,096 steps with roughly 512 MiB budgeted for older states. Large mesh edits can evict earlier steps. Editing after Undo starts a new branch of history. Opening a model starts a new history.
 
 ## Files and appearance
 
