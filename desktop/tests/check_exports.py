@@ -99,6 +99,23 @@ def write_scene_fixtures(directory):
               <component objectid="1" transform="1 0 0 0 1 0 0 0 1 2 0 0"/></components></object></resources>
               <build><item objectid="2"/></build></model>""")
 
+    # A production package can reuse resource IDs in different model parts.
+    core = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+    production = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
+    with zipfile.ZipFile(directory / "Baugruppe.3mf") as source, zipfile.ZipFile(directory / "Production.3mf", "w") as package:
+        for name in source.namelist():
+            if not name.endswith(".model"):
+                package.writestr(name, source.read(name))
+                continue
+            package.writestr(name, f'''<model xmlns="{core}" xmlns:p="{production}" unit="inch">
+              <resources><object id="1"><components><component objectid="1" p:path="/3D/Objects/body.model"
+              transform="1 0 0 0 1 0 0 0 1 2 0 0"/></components></object></resources>
+              <build><item objectid="1"/><item objectid="1" p:path="/3D/Objects/body.model"/></build></model>''')
+            package.writestr("3D/Objects/body.model", f'''<model xmlns="{core}" unit="millimeter"><resources>
+              <object id="1" name="Plate"><mesh><vertices><vertex x="0" y="0" z="0"/>
+              <vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles>
+              <triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build/></model>''')
+
 
 if __name__ == "__main__":
     fixture, *blender = sys.argv[1:]

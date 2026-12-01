@@ -1,4 +1,5 @@
 #include "scene_import.h"
+#include "production_3mf.h"
 #include <assimp/Importer.hpp>
 #include <assimp/material.h>
 #include <assimp/postprocess.h>
@@ -16,13 +17,13 @@ namespace sc {
 namespace {
 struct PackageInfo {
     float millimetres=1;
+    QString externalRoot;
     QHash<QString,QString> names;
 };
 
 // Assimp supplies the 3MF build/component transforms and materials, but names
 // meshes by resource ID and leaves the package's unit conversion to the caller.
-PackageInfo packageInfo(const QString &path) {
-    QZipReader zip(path);
+PackageInfo packageInfo(QZipReader &zip) {
     QXmlStreamReader rels(zip.fileData("_rels/.rels"));
     QString target;
     while(!rels.atEnd()) {
@@ -37,15 +38,14 @@ PackageInfo packageInfo(const QString &path) {
     if(target.isEmpty()) throw std::runtime_error("The 3MF package has no reference to a print model.");
     QXmlStreamReader xml(zip.fileData(QDir::cleanPath(target)));
     PackageInfo info;
-    const QHash<QString,float> units{{"micron",.001f},{"millimeter",1},{"centimeter",10},{"meter",1000},{"inch",25.4f},{"foot",304.8f}};
     while(!xml.atEnd()) {
         xml.readNext();
         if(!xml.isStartElement()) continue;
         const auto attr=xml.attributes();
-        if(xml.name()==u"model" && attr.hasAttribute("unit")) {
-            auto it=units.constFind(attr.value("unit").toString());
-            if(it==units.cend()) throw std::runtime_error("Unknown 3MF length unit.");
-            info.millimetres=it.value();
+        if(xml.name()==u"model") info.millimetres=modelUnit3mf(attr.value("unit"));
+        if((xml.name()==u"component" || xml.name()==u"item") && attr.hasAttribute(production3mfNamespace,u"path")) {
+            info.externalRoot=QDir::cleanPath(target);
+            break;
         }
         if(xml.name()==u"object") info.names.insert(attr.value("id").toString(),attr.value("name").toString());
     }
@@ -100,7 +100,12 @@ void appendNode(Model &model,const aiNode &node,const QMatrix4x4 &parent,const s
 
 std::shared_ptr<Model> readSceneModel(const QString &path,const QString &format) {
     const bool sceneUnits=format=="gltf" || format=="glb" || format=="fbx";
-    const auto package=format=="3mf" ? packageInfo(path) : PackageInfo{};
+    PackageInfo package;
+    if(format=="3mf") {
+        QZipReader zip(path);
+        package=packageInfo(zip);
+        if(!package.externalRoot.isEmpty()) return readProduction3mf(zip,package.externalRoot);
+    }
     Assimp::Importer reader;
     const auto flags=aiProcess_JoinIdenticalVertices|aiProcess_GenSmoothNormals|aiProcess_ValidateDataStructure;
     auto scene=reader.ReadFile(QFileInfo(path).absoluteFilePath().toUtf8().constData(),flags);

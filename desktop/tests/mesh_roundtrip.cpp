@@ -28,6 +28,10 @@ int main(int argc, char **argv) {
             auto package=readModel(dir.filePath("Baugruppe.3mf"));
             check(package->parts.size()==2 && package->triangles.size()==6,"3MF component instances");
             check((package->maximum-QVector3D(76.2f,25.4f,0)).length()<.001f,"3MF inch unit and component placement");
+            auto external=readModel(dir.filePath("Production.3mf"));
+            check(external->parts.size()==2 && external->triangles.size()==6,"3MF external instances");
+            check(external->parts[0].name=="Plate" && (external->maximum-QVector3D(51.8f,1,0)).length()<.001f,
+                  "3MF document-local IDs, name, units and composed placement");
             return 0;
         }
         QTemporaryDir dir;

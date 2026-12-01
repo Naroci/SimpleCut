@@ -53,7 +53,7 @@ add_library(simplecut_model STATIC desktop/core/model.cpp)
 target_include_directories(simplecut_model PUBLIC desktop)
 target_link_libraries(simplecut_model PUBLIC Qt6::Gui)
 add_library(simplecut_io STATIC desktop/io/mesh_io.cpp desktop/io/export_scope.cpp desktop/io/print_export.cpp
-    desktop/io/scene_export.cpp desktop/io/scene_import.cpp desktop/io/blend_export.cpp)
+    desktop/io/scene_export.cpp desktop/io/scene_import.cpp desktop/io/production_3mf.cpp desktop/io/blend_export.cpp)
 target_link_libraries(simplecut_io PUBLIC simplecut_model PRIVATE assimp::assimp Qt6::CorePrivate)
 add_library(simplecut_appearance STATIC desktop/appearance/settings.cpp)
 target_link_libraries(simplecut_appearance PUBLIC simplecut_model)
