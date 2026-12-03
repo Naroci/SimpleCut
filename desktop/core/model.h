@@ -1,5 +1,6 @@
 #pragma once
 #include <QVector3D>
+#include <QUuid>
 #include <QQuaternion>
 #include <QMatrix4x4>
 #include <QString>
@@ -19,6 +20,7 @@ struct Part {
     size_t triangleIndexCount = 0;  // This part’s contiguous range in Model::triangles.
     QQuaternion orientation;
     std::vector<QVector4D> colors; // Optional display RGB per mesh vertex.
+    QUuid objectId; // Document identity, independent of names and row order.
 };
 
 // Cumulative affine transform from the immutable mesh revision. Rotation is

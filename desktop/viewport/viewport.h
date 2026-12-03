@@ -38,6 +38,8 @@ public:
     bool canCut() const;
     void selectObject(int id);
     void hoverObject(int id);
+    void setHiddenObjects(const QSet<QUuid> &hidden);
+    bool isObjectHidden(int id) const;
     int deleteTarget() const { return committed ? object : -1; }
     void setWholeDeleteMode(bool whole);
     void setObjectPicking(bool enabled);
@@ -92,6 +94,10 @@ private:
     void paintPlane(QPainter &p) const;
     bool beginPlaneEdit(QPointF pos);
     EditTool tool=EditTool::None;
+    QSet<QUuid> hiddenObjects;
+    QBitArray hiddenFaces;
+    struct DrawRange { quint32 triangleStart,triangleCount,edgeStart,edgeCount; };
+    std::vector<DrawRange> visibleRanges;
     int object=-1,listHover=-1,moveAxis=-1;
     size_t objectBase=0;
     QVector3D pivot,moveDelta;

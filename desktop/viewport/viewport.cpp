@@ -143,6 +143,7 @@ void Viewport::setModel(std::shared_ptr<const Model> next,std::shared_ptr<const 
     clearPlane();
     const auto oldCenter=center; const float oldScale=scale;
     setObjectPicking(false);
+    hiddenObjects.clear(); hiddenFaces.clear(); visibleRanges.clear();
     model = std::move(next); topology=std::move(index);
     committed=false; wholeObjectSelection=false; edit={}; clearHover(); selectionDirty=true;
     if(!model->vertices.empty()) {
@@ -462,17 +463,25 @@ void Viewport::render(QRhiCommandBuffer *cb) {
             QRhiCommandBuffer::VertexInput v{vertices,vertexOffset};
             cb->setVertexInput(0,1,&v,indices,0,QRhiCommandBuffer::IndexUInt32);
         };
+        auto drawVisible=[&](bool edges) {
+            if(hiddenObjects.isEmpty()) {
+                cb->drawIndexed(quint32(edges?model->edges.size():model->triangles.size()));
+                return;
+            }
+            for(const auto &range:visibleRanges)
+                cb->drawIndexed(edges?range.edgeCount:range.triangleCount,1,edges?range.edgeStart:range.triangleStart);
+        };
         bind(gpu->grid.get(),gpu->background.get(),nullptr); cb->draw(3);
         if (gpu->edges && model && appearance.wireframe) {
             bind(gpu->wire.get(),gpu->vertices.get(),gpu->edges.get());
-            cb->drawIndexed(quint32(model->edges.size()));
+            drawVisible(true);
         } else if (gpu->indices && model && !gpu->selection.fullModel) {
             bind(gpu->surface.get(),gpu->vertices.get(),gpu->indices.get());
-            cb->drawIndexed(quint32(model->triangles.size()));
+            drawVisible(false);
         }
         if(appearance.wireframe && gpu->selection.indexCount && !gpu->selection.fullModel) {
             bind(gpu->depthOnly.get(),gpu->vertices.get(),gpu->indices.get());
-            cb->drawIndexed(quint32(model->triangles.size()));
+            drawVisible(false);
         }
         auto drawHighlight=[&](const Gpu::Highlight &layer,int group,int stencil) {
             if(!layer.indexCount) return;
@@ -679,7 +688,7 @@ void Viewport::restoreSelection(const SelectionBookmark &state) {
     selectionDirty=true; overlay->update(); update();
 }
 void Viewport::selectObject(int id) {
-    if(!model || id<0 || size_t(id)>=model->parts.size()) return;
+    if(!model || id<0 || size_t(id)>=model->parts.size() || isObjectHidden(id)) return;
     setObjectPicking(false);
     clearPlane(); clearHover(); activateObject(id,true);
     edit={}; edit.faces=objectFaces; edit.region.faces=objectFaces;
@@ -688,7 +697,42 @@ void Viewport::selectObject(int id) {
     edit.seed=objectFaces.front(); committed=true; wholeObjectSelection=true; restorePreview();
     emit selectionCommitted();
 }
+bool Viewport::isObjectHidden(int id) const {
+    return model && id>=0 && size_t(id)<model->parts.size() && hiddenObjects.contains(model->parts[id].objectId);
+}
+
+void Viewport::setHiddenObjects(const QSet<QUuid> &hidden) {
+    if(!model || hidden==hiddenObjects) return;
+    hiddenObjects=hidden;
+    hiddenFaces.clear();
+    visibleRanges.clear();
+    if(!hidden.isEmpty()) {
+        hiddenFaces.resize(model->triangles.size()/3);
+        quint32 triangle=0,edge=0;
+        for(const auto &part:model->parts) {
+            auto triangles=quint32(part.triangleIndexCount),edges=quint32(2*part.corners.size());
+            if(hidden.contains(part.objectId)) {
+                hiddenFaces.fill(true,triangle/3,(triangle+triangles)/3);
+            } else if(!visibleRanges.empty() && visibleRanges.back().triangleStart+visibleRanges.back().triangleCount==triangle) {
+                visibleRanges.back().triangleCount+=triangles;
+                visibleRanges.back().edgeCount+=edges;
+            } else visibleRanges.push_back({triangle,triangles,edge,edges});
+            triangle+=triangles; edge+=edges;
+        }
+    }
+    clearHover();
+    if(plane && isObjectHidden(plane->part)) clearPlane();
+    if(isObjectHidden(listHover)) hoverObject(-1);
+    if(isObjectHidden(object) || (!hiddenFaces.isEmpty() && std::ranges::any_of(edit.faces,[this](int f){return hiddenFaces.testBit(f);}))) {
+        cancelTransform();
+        edit={}; committed=wholeObjectSelection=false;
+        activateObject(-1,false);
+    }
+    overlay->update(); update();
+}
+
 void Viewport::hoverObject(int id) {
+    if(isObjectHidden(id)) id=-1;
     if(id==listHover) return;
     listHover=id; listFaces=facesOf(id); hoverDirty=true; update();
 }
@@ -761,7 +805,7 @@ int Viewport::hitAt(QPointF pos) const {
         origin+=c.backward()*(2-QVector3D::dotProduct(origin,c.backward()));
     }
     else { direction=(direction+offset).normalized(); }
-    return topology->pick(origin,direction);
+    return topology->pick(origin,direction,hiddenFaces);
 }
 
 void Viewport::rememberPreview() {

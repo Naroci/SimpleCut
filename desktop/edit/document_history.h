@@ -3,6 +3,7 @@
 #include "appearance/settings.h"
 #include <QByteArray>
 #include <QMap>
+#include <QSet>
 #include <deque>
 #include <memory>
 
@@ -29,6 +30,7 @@ struct DocumentState {
     GeometryPose geometry;
     SelectionBookmark selection;
     Appearance appearance;
+    QSet<QUuid> hiddenObjects;
     bool operator==(const DocumentState &) const = default;
 };
 

@@ -43,6 +43,10 @@ The **Objects** list now contains the body and the shoulder plate. Hover over a 
 
 ![The detached shoulder plate moved to the side of the body](docs/bilder/schulterplatte-verschoben.png)
 
+Click the eye at the right of an **Objects** row to hide that object in Single and Quad View. Click the crossed-out eye to show it again. Hidden objects stay in the document and are included in **Entire Model** and **Collection** exports.
+
+![The detached shoulder plate is hidden in all four views. Its row in Objects shows a crossed-out eye.](docs/bilder/object-visibility.png)
+
 Use the **Undo** and **Redo** arrows after **Export Collection**, or press **Ctrl + Z** and **Ctrl + Y**. To refine the original face selection, undo the move and then the cut. History holds up to 4,096 steps per open document, subject to a memory budget for large mesh edits.
 
 ## Delete faces or a whole object

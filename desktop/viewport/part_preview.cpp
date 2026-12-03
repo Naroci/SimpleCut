@@ -103,7 +103,7 @@ void Viewport::preparePart(const PartInput &input) {
         if(!reuse && mode==SelectionChange::Add && edit.excluded.contains(face)) edits.excluded=edit.excluded;
     } else if(face==edit.seed && ticks) {edits.excluded=edit.excluded; edits.added=edit.added;}
 
-    auto compute=[index=topology,options=selectionOptions,mode,face,reuse,ticks,startCount,
+    auto compute=[hidden=hiddenFaces,index=topology,options=selectionOptions,mode,face,reuse,ticks,startCount,
                   region=std::move(start),edits=std::move(edits)]() mutable {
         if(!reuse) {
             if(mode==SelectionChange::Remove) region=index->removalRegion(edits.faces,face,edits.seed,edits.region);
@@ -139,6 +139,7 @@ void Viewport::preparePart(const PartInput &input) {
                 }
             }
         }
+        if(!hidden.isEmpty()) std::erase_if(faces,[&](int id){return hidden.testBit(id);});
         return Proposal{std::move(region),std::move(faces),startCount};
     };
     auto install=[this,input,mode,face,ticks](Proposal result) {

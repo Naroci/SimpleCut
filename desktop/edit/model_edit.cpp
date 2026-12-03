@@ -244,6 +244,8 @@ CutResult partitionSelection(const Model &source,std::span<const int> selection,
                 sides[0].appendCap(points,patch,true,fill);
                 if(keepSelected) sides[1].appendCap(points,patch,false,fill);
             }
+            sides[0].part.objectId=part.objectId;
+            sides[1].part.objectId=QUuid::createUuid();
             appendPart(*result.model,std::move(sides[0].part),sides[0].triangles);
             if(keepSelected) {
                 if(result.detached<0) result.detached=int(result.model->parts.size());

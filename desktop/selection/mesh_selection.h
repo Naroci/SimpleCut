@@ -1,6 +1,7 @@
 #pragma once
 #include "core/model.h"
 #include <array>
+#include <QBitArray>
 #include <span>
 
 namespace sc {
@@ -42,7 +43,7 @@ public:
     explicit MeshSelection(const Model &model);
     const PartMetrics &partMetrics(int id) const { return metrics.at(id); }
     // Ray in normalized viewport coordinates, independent of the render backend.
-    int pick(QVector3D origin, QVector3D direction) const;
+    int pick(QVector3D origin, QVector3D direction,const QBitArray &hiddenFaces={}) const;
     // Triangle centroids and viewport planes share normalized document coordinates.
     QVector3D faceCenter(int face) const { return faces.at(face).center; }
     Region region(int seed,const SelectionOptions &options={}) const;
@@ -87,6 +88,6 @@ private:
     std::vector<int> order;
     std::vector<Bounds> tree;
     int build(int begin, int end);
-    void intersect(int node, QVector3D origin, QVector3D direction, float &nearest, int &hit) const;
+    void intersect(int node, QVector3D origin, QVector3D direction, float &nearest, int &hit,const QBitArray &hiddenFaces) const;
 };
 }

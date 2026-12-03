@@ -796,6 +796,88 @@ private slots:
         }
         QVERIFY2(throughSurface>30,qPrintable(QString::number(throughSurface)));
     }
+    void objectEyesInEveryPane() {
+        QTemporaryDir dir;
+        QFile file(dir.filePath("Nested.obj"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        // The outer tetrahedron occludes the inner one from every camera.
+        file.write("o Shell\nv -2 -2 -2\nv 2 -2 -2\nv 0 2 -2\nv 0 0 2\n"
+                   "f 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n"
+                   "o Core\nv -1 -1 -1\nv 1 -1 -1\nv 0 1 -1\nv 0 0 1\n"
+                   "f 5 7 6\nf 5 6 8\nf 6 7 8\nf 7 5 8\n");
+        file.close();
+        sc::Window window; window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *view=window.findChild<sc::Viewport*>();
+        auto *objects=window.findChild<QListWidget*>("objects");
+        window.openPath(file.fileName()); QTRY_COMPARE(objects->count(),2);
+        auto toggle=[&](int row) {
+            auto r=objects->visualItemRect(objects->item(row));
+            QTest::mouseClick(objects->viewport(),Qt::LeftButton,{},QPoint(r.right()-12,r.center().y()));
+        };
+        view->setTool(sc::EditTool::Delete);
+        view->setWholeDeleteMode(true);
+        auto pick=[&](int pane,int expected) {
+            QPoint center=pane<0?view->rect().center():
+                QPoint((1+2*(pane%2))*view->width()/4,(1+2*(pane/2))*view->height()/4);
+            view->setObjectPicking(true);
+            QTest::mouseClick(view,Qt::LeftButton,{},center);
+            QCOMPARE(view->isPickingObject(),expected<0);
+            if(expected>=0) QCOMPARE(view->deleteTarget(),expected);
+            view->setObjectPicking(false);
+        };
+        pick(-1,0);
+        toggle(0);
+        QVERIFY(view->isObjectHidden(0));
+        QVERIFY(view->confirmedFaces().empty());
+        QCOMPARE(objects->count(),2);
+        pick(-1,1);
+        view->setQuad(true);
+        for(int pane=0;pane<4;++pane) pick(pane,1);
+        toggle(1);
+        QVERIFY(view->isObjectHidden(1));
+        for(int pane=0;pane<4;++pane) pick(pane,-1);
+        const auto empty=view->grabFramebuffer();
+        QVERIFY(!empty.isNull());
+        sc::Appearance wire;
+        wire.wireframe=true;
+        view->setAppearance(wire);
+        QCOMPARE(view->grabFramebuffer(),empty);
+        toggle(1);
+        auto coreWire=view->grabFramebuffer();
+        for(int pane=0;pane<4;++pane) {
+            QRect area((pane%2)*empty.width()/2,(pane/2)*empty.height()/2,empty.width()/2,empty.height()/2);
+            QVERIFY(coreWire.copy(area)!=empty.copy(area));
+        }
+        toggle(1);
+        QCOMPARE(view->grabFramebuffer(),empty);
+        view->setAppearance({});
+        toggle(0);
+        auto shell=view->grabFramebuffer();
+        for(int pane=0;pane<4;++pane) {
+            QRect area((pane%2)*shell.width()/2,(pane/2)*shell.height()/2,shell.width()/2,shell.height()/2);
+            QVERIFY(shell.copy(area)!=empty.copy(area));
+            pick(pane,0);
+        }
+        // Delete the visible object. The hidden one moves to row zero.
+        window.findChild<QToolButton*>("deleteTool")->click();
+        window.findChild<sc::PreviewChoices*>("deleteMode")->group->button(1)->click();
+        view->selectObject(0);
+        window.findChild<QPushButton*>("executeDelete")->click();
+        QTRY_COMPARE(objects->count(),1);
+        QCOMPARE(objects->item(0)->text(),"Core");
+        QVERIFY(view->isObjectHidden(0));
+        window.activateWindow(); QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTest::keyClick(view,Qt::Key_Z,Qt::ControlModifier);
+        QTRY_COMPARE(objects->count(),2);
+        QVERIFY(!view->isObjectHidden(0) && view->isObjectHidden(1));
+        toggle(1);
+        QVERIFY(!view->isObjectHidden(1));
+        QTest::keyClick(view,Qt::Key_Z,Qt::ControlModifier);
+        QTRY_VERIFY(view->isObjectHidden(1));
+        QTest::keyClick(view,Qt::Key_Y,Qt::ControlModifier);
+        QTRY_VERIFY(!view->isObjectHidden(1));
+    }
     void objectListScrollsWithMouseWheel() {
         QTemporaryDir temp;
         QFile file(temp.filePath("Viele Teile.obj"));
@@ -1333,6 +1415,14 @@ private slots:
         if(!dir.isEmpty()) {
             QTest::mouseClick(window.findChild<QPushButton*>("single"),Qt::LeftButton);
             QVERIFY(window.grab().save(QDir(dir).filePath("eigenschaften.png")));
+            toggle->click();
+            window.findChild<QPushButton*>("quad")->click();
+            click("moveTool");
+            auto row=objects->visualItemRect(objects->item(1));
+            QTest::mouseClick(objects->viewport(),Qt::LeftButton,{},QPoint(row.right()-12,row.center().y()));
+            QVERIFY(view->isObjectHidden(1));
+            view->grabFramebuffer(); QApplication::processEvents();
+            QVERIFY(window.grab().save(QDir(dir).filePath("object-visibility.png")));
         }
     }
     void openModelLocations() {

@@ -69,7 +69,7 @@ void Viewport::clearPlane() {
 void Viewport::finishLine(QPointF end) {
     const QPointF middle=(dragStart+end)*.5;
     int part=object;
-    if(part<0 && model->parts.size()==1) part=0;
+    if(part<0 && model->parts.size()==1 && !isObjectHidden(0)) part=0;
     if(part<0) {
         for(auto pos:{middle,dragStart,end}) {
             part=partAtFace(hitAt(pos));

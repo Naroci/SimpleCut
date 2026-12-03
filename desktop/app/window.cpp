@@ -1,5 +1,6 @@
 #include "window.h"
 #include "object_properties.h"
+#include "object_list.h"
 #include "appearance_palette.h"
 #include "loading_overlay.h"
 #include <QPromise>
@@ -277,7 +278,7 @@ Window::Window() {
     auto *browser=new QWidget; browser->setObjectName("objectBrowser"); browser->setMinimumWidth(85);
     auto *listLayout=new QVBoxLayout(browser); listLayout->setSpacing(2); listLayout->setContentsMargins(5,5,4,5);
 
-    objects=new QListWidget; objects->setObjectName("objects"); objects->setMouseTracking(true);
+    objects=new ObjectList; objects->setObjectName("objects"); objects->setMouseTracking(true);
     objects->setIconSize({16,16}); objects->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     objects->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     listLayout->addWidget(objects); work->addWidget(browser);
@@ -316,6 +317,20 @@ Window::Window() {
     panelHeader(2,listLayout,"Objects",{objects});
     listLayout->setStretch(1,1);
     listLayout->addStretch(0);
+    connect(objects,&ObjectList::toggleRequested,this,[this](int row) {
+        if(busy || history.empty()) return;
+        auto state=history.current();
+        const auto id=model->parts.at(row).objectId;
+        const bool hide=!state.hiddenObjects.contains(id);
+        if(hide) state.hiddenObjects.insert(id);
+        else state.hiddenObjects.remove(id);
+        viewport->setHiddenObjects(state.hiddenObjects);
+        objects->setHiddenState(row,hide);
+        state.selection=viewport->selectionBookmark();
+        history.push(std::move(state));
+        executeCut->setEnabled(viewport->canCut());
+        updateDeletePanel(); updateHistoryButtons();
+    });
     objects->viewport()->installEventFilter(this);
     connect(objects,&QListWidget::itemClicked,this,[this](QListWidgetItem *item){viewport->selectObject(objects->row(item)); executeCut->setEnabled(viewport->canCut());});
     connect(objects,&QListWidget::itemActivated,this,[this](QListWidgetItem *item){viewport->selectObject(objects->row(item)); executeCut->setEnabled(viewport->canCut());});
@@ -610,6 +625,10 @@ void Window::refreshObjects() {
         item->setToolTip(part.name);
     }
 }
+void Window::restoreVisibility(const QSet<QUuid> &hidden) {
+    viewport->setHiddenObjects(hidden);
+    for(int i=0;i<objects->count();++i) objects->setHiddenState(i,viewport->isObjectHidden(i));
+}
 void Window::updateDeletePanel() {
     const int id=viewport->deleteTarget();
     const bool valid=model && id>=0 && size_t(id)<model->parts.size();
@@ -619,6 +638,7 @@ void Window::updateDeletePanel() {
 void Window::restoreState(int index) {
     const auto &target=history.at(index);
     applyingHistory=true;
+    restoreVisibility(target.hiddenObjects);
     viewport->restoreSelection(target.selection);
     palette->restoreSettings(target.appearance);
     viewport->setAppearance(target.appearance);
@@ -669,8 +689,10 @@ void Window::editModel(std::function<GeometryEdit()> operation,int historyIndex)
         if(historyIndex>=0) {
             restoreState(historyIndex);
         } else {
+            auto hidden=history.current().hiddenObjects;
+            restoreVisibility(hidden);
             viewport->selectObject(edited.result.activeObject);
-            history.push({std::move(edited.result.pose),viewport->selectionBookmark(),palette->settings()});
+            history.push({std::move(edited.result.pose),viewport->selectionBookmark(),palette->settings(),std::move(hidden)});
         }
         executeCut->setEnabled(viewport->canCut());
         changingGeometry=false; setBusy(false); viewport->setFocus();
@@ -719,6 +741,7 @@ void Window::openPath(const QString &path) {
         try {
             auto loaded=readModel(path);
             for(size_t i=0;i<loaded->parts.size();++i) {
+                loaded->parts[i].objectId=QUuid::createUuid();
                 auto &name=loaded->parts[i].name;
                 if(name.isEmpty() || (loaded->parts.size()==1 && QFileInfo(path).suffix().compare("stl",Qt::CaseInsensitive)==0))
                     name=QFileInfo(path).completeBaseName()+(i?QString("_%1").arg(i+1):QString());

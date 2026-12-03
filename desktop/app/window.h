@@ -4,11 +4,11 @@
 #include <functional>
 #include <QWidget>
 #include <memory>
-class QListWidget;
 class QLabel;
 class QPushButton;
 namespace sc {
 class Viewport;
+class ObjectList;
 class DeletePanel;
 class ObjectProperties;
 class LoadingOverlay;
@@ -40,11 +40,12 @@ private:
     std::shared_ptr<const Model> model;
     QString currentPath;
     bool busy = false;
-    QListWidget *objects=nullptr;
+    ObjectList *objects=nullptr;
     QPushButton *executeCut;
     DeletePanel *deletePanel=nullptr;
     void updateDeletePanel();
     void refreshObjects();
+    void restoreVisibility(const QSet<QUuid> &hidden);
     struct GeometryEdit {
         GeometryPose pose;
         std::shared_ptr<const Model> model;

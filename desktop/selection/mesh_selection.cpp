@@ -202,7 +202,7 @@ int MeshSelection::build(int begin,int end) {
     }
     return node;
 }
-void MeshSelection::intersect(int node,QVector3D origin,QVector3D dir,float &nearest,int &hit) const {
+void MeshSelection::intersect(int node,QVector3D origin,QVector3D dir,float &nearest,int &hit,const QBitArray &hiddenFaces) const {
     const auto &box=tree[node];
     float low=0,high=nearest;
     for(int a=0;a<3;++a) {
@@ -216,11 +216,12 @@ void MeshSelection::intersect(int node,QVector3D origin,QVector3D dir,float &nea
         }
     }
     if(box.left>=0) {
-        intersect(box.left,origin,dir,nearest,hit);
-        intersect(box.right,origin,dir,nearest,hit);
+        intersect(box.left,origin,dir,nearest,hit,hiddenFaces);
+        intersect(box.right,origin,dir,nearest,hit,hiddenFaces);
         return;
     }
     for(int i=box.begin;i<box.end;++i) {
+        if(!hiddenFaces.isEmpty() && hiddenFaces.testBit(order[i])) continue;
         auto idx=faces[order[i]].points;
         auto a=points[idx[0]], ab=points[idx[1]]-a, ac=points[idx[2]]-a;
         auto p=cross(dir,ac);
@@ -236,10 +237,10 @@ void MeshSelection::intersect(int node,QVector3D origin,QVector3D dir,float &nea
         if(t>=0 && t<nearest) { nearest=t; hit=order[i]; }
     }
 }
-int MeshSelection::pick(QVector3D origin,QVector3D direction) const {
+int MeshSelection::pick(QVector3D origin,QVector3D direction,const QBitArray &hiddenFaces) const {
     float nearest=std::numeric_limits<float>::infinity();
     int hit=-1;
-    if(!tree.empty()) intersect(0,origin,direction,nearest,hit);
+    if(!tree.empty()) intersect(0,origin,direction,nearest,hit,hiddenFaces);
     return hit;
 }
 
