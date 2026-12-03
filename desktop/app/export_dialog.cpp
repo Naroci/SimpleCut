@@ -6,7 +6,7 @@
 #include <QListWidget>
 #include <QComboBox>
 #include <QDir>
-#include <QFileDialog>
+#include "open_model_dialog.h"
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
@@ -63,9 +63,10 @@ ExportDialog::ExportDialog(const QString &source,const Model &model,bool hasSele
     folder=new QLineEdit(QDir::toNativeSeparators(QDir(initial).exists()?initial:QDir::homePath()));
     folder->setObjectName("exportFolder");
     auto *browse=new QPushButton(folderIcon,QString()); browse->setAccessibleName("Choose Destination Folder");
+    browse->setObjectName("browseExportFolder");
     browse->setFixedSize(38,30); browse->setAutoDefault(false);
     connect(browse,&QPushButton::clicked,this,[this]{
-        auto dir=QFileDialog::getExistingDirectory(this,"Choose Destination Folder",folder->text());
+        auto dir=chooseExportFolder(this,folder->text());
         if(!dir.isEmpty()) folder->setText(QDir::toNativeSeparators(dir));
     });
     auto *location=new QHBoxLayout; location->addWidget(folder); location->addWidget(browse);

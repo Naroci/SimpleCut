@@ -6,6 +6,7 @@
 #include <QGridLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPainter>
 #include <QToolButton>
 #include <QFileSystemModel>
@@ -157,31 +158,47 @@ void addLocations(QFileDialog &dialog) {
     sync(dialog.directory().absolutePath());
 }
 
-// Keep Qt's navigation, filename completion and acceptance logic. Arrange its widgets
-// in the compact Open layout without changing file dialogs used by export.
+// Keep Qt's navigation, completion and acceptance logic in both picker layouts.
 void arrangeBrowser(QFileDialog &dialog) {
     auto *grid=qobject_cast<QGridLayout*>(dialog.layout());
     auto *bar=dialog.findChild<QHBoxLayout*>("hboxLayout");
     auto *back=dialog.findChild<QToolButton*>("backButton");
-    auto *up=dialog.findChild<QToolButton*>("toParentButton");
-    if(grid && bar && back && up) {
+    const bool folders=dialog.fileMode()==QFileDialog::Directory;
+    auto *next=dialog.findChild<QToolButton*>(folders?"forwardButton":"toParentButton");
+    auto *create=folders?dialog.findChild<QToolButton*>("newFolderButton"):nullptr;
+    if(grid && bar && back && next) {
         if(auto *label=dialog.findChild<QLabel*>("lookInLabel")) label->hide();
         grid->removeItem(bar);
         grid->addLayout(bar,0,0,1,grid->columnCount());
         for(auto *button:dialog.findChildren<QToolButton*>(QString(),Qt::FindDirectChildrenOnly)) {
-            if(button==back || button==up) {
+            if(button==back || button==next || button==create) {
                 button->setIcon(lightIcon(button->icon(),20,dialog.devicePixelRatioF()));
                 button->setIconSize({20,20});
             } else button->hide();
         }
-        bar->removeWidget(up); bar->insertWidget(0,up);
+        bar->removeWidget(next); bar->insertWidget(0,next);
         bar->removeWidget(back); bar->insertWidget(0,back);
     }
     auto *buttons=dialog.findChild<QDialogButtonBox*>();
     auto *types=dialog.findChild<QWidget*>("fileTypeCombo");
-    if(grid && buttons && types && grid->indexOf(types)>=0) {
+    auto *entry=dialog.findChild<QLineEdit*>("fileNameEdit");
+    QWidget *footer=folders?entry:types;
+    if(folders) {
+        if(types) types->hide();
+        if(auto *label=dialog.findChild<QLabel*>("fileTypeLabel")) label->hide();
+        if(entry) {
+            auto showDirectory=[entry](const QString &path) {
+                entry->clear();
+                entry->setPlaceholderText(QDir::toNativeSeparators(path));
+            };
+            showDirectory(dialog.directory().absolutePath());
+            if(auto *fs=dialog.findChild<QFileSystemModel*>())
+                QObject::connect(fs,&QFileSystemModel::rootPathChanged,entry,showDirectory);
+        }
+    }
+    if(grid && buttons && footer && grid->indexOf(footer)>=0) {
         int row,col,rows,cols;
-        grid->getItemPosition(grid->indexOf(types),&row,&col,&rows,&cols);
+        grid->getItemPosition(grid->indexOf(footer),&row,&col,&rows,&cols);
         grid->removeWidget(buttons);
         buttons->setOrientation(Qt::Horizontal);
         grid->addWidget(buttons,row,col+cols);
@@ -195,16 +212,8 @@ void arrangeBrowser(QFileDialog &dialog) {
         header->setSectionResizeMode(2,QHeaderView::ResizeToContents);
     }
 }
-}
 
-QString chooseModelFile(QWidget *parent) {
-    QFileDialog dialog(parent);
-    dialog.setOption(QFileDialog::DontUseNativeDialog);
-    dialog.setObjectName("openModelDialog");
-    dialog.setWindowTitle("Open Model");
-    dialog.setFileMode(QFileDialog::ExistingFile);
-    dialog.setNameFilter(modelOpenFilter());
-    dialog.setOption(QFileDialog::HideNameFilterDetails);
+QString runPicker(QFileDialog &dialog) {
     dialog.setViewMode(QFileDialog::Detail);
     dialog.setStyleSheet(R"(
         QFileDialog {background:#24262a; color:#e8eaed;}
@@ -225,5 +234,30 @@ QString chooseModelFile(QWidget *parent) {
     arrangeBrowser(dialog);
     if(dialog.exec()!=QDialog::Accepted) return {};
     return dialog.selectedFiles().value(0);
+}
+}
+
+QString chooseModelFile(QWidget *parent) {
+    QFileDialog dialog(parent);
+    dialog.setOption(QFileDialog::DontUseNativeDialog);
+    dialog.setObjectName("openModelDialog");
+    dialog.setWindowTitle("Open Model");
+    dialog.setFileMode(QFileDialog::ExistingFile);
+    dialog.setNameFilter(modelOpenFilter());
+    dialog.setOption(QFileDialog::HideNameFilterDetails);
+    return runPicker(dialog);
+}
+
+QString chooseExportFolder(QWidget *parent,const QString &initialDirectory) {
+    QFileDialog dialog(parent);
+    dialog.setOption(QFileDialog::DontUseNativeDialog);
+    dialog.setObjectName("exportFolderDialog");
+    dialog.setWindowTitle("Choose Destination Folder");
+    dialog.setFileMode(QFileDialog::Directory);
+    dialog.setOption(QFileDialog::ShowDirsOnly);
+    dialog.setLabelText(QFileDialog::FileName,"Folder:");
+    dialog.setLabelText(QFileDialog::Accept,"Select Folder");
+    if(QFileInfo(initialDirectory).isDir()) dialog.setDirectory(initialDirectory);
+    return runPicker(dialog);
 }
 }

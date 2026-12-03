@@ -1,4 +1,5 @@
 #include "app/window.h"
+#include "app/export_dialog.h"
 #include "app/preview_tile.h"
 #include "app/appearance_palette.h"
 #include "viewport/viewport.h"
@@ -13,6 +14,8 @@
 #include <QDir>
 #include <QLabel>
 #include <QFileDialog>
+#include <QFileSystemModel>
+#include <QTreeView>
 #include <QDialogButtonBox>
 #include <QScopeGuard>
 #include <QComboBox>
@@ -1394,6 +1397,85 @@ private slots:
             QTRY_COMPARE(objects->count(),accept?1:0);
         }
         QCOMPARE(objects->item(0)->text(),"Plate");
+    }
+
+    void exportFolderLocations_data() {
+        QTest::addColumn<bool>("collection");
+        QTest::newRow("Export")<<false;
+        QTest::newRow("Export Collection")<<true;
+    }
+    void exportFolderLocations() {
+        QFETCH(bool,collection);
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid() && QDir(tmp.path()).mkdir("Finished parts"));
+        const auto destination=tmp.filePath("Finished parts");
+        const auto home=QFileInfo(QDir::homePath()).canonicalFilePath();
+        sc::Model model;
+        model.parts.emplace_back().name="Plate";
+        QWidget parent;
+        sc::ExportDialog settings(tmp.filePath("Model.obj"),model,false,{},&parent,collection);
+        settings.show();
+        auto *folder=settings.findChild<QLineEdit*>("exportFolder");
+        auto *browse=settings.findChild<QPushButton*>("browseExportFolder");
+        QVERIFY(folder && browse);
+        // Cancel navigation, accept the displayed place, then select a child folder.
+        for(int pass=0;pass<3;++pass) {
+            folder->setText(QDir::toNativeSeparators(tmp.path()));
+            bool visited=false;
+            QTimer inspect;
+            connect(&inspect,&QTimer::timeout,&settings,[&] {
+                auto *picker=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                if(!picker || !picker->isVisible()) return;
+                inspect.stop();
+                auto close=qScopeGuard([&]{picker->reject();});
+                QCOMPARE(picker->windowTitle(),"Choose Destination Folder");
+                QCOMPARE(picker->directory().canonicalPath(),QDir(tmp.path()).canonicalPath());
+                QVERIFY(picker->testOption(QFileDialog::ShowDirsOnly));
+                auto *create=picker->findChild<QToolButton*>("newFolderButton");
+                QVERIFY(create && create->isVisible() && create->isEnabled());
+                auto *list=picker->findChild<QListWidget*>("openLocations");
+                QVERIFY(list && list->isVisible());
+                QCOMPARE(list->item(0)->text(),"Places");
+                QCOMPARE(list->findItems("Devices",Qt::MatchExactly).size(),1);
+                auto *box=picker->findChild<QDialogButtonBox*>();
+                QVERIFY(box);
+                if(pass<2) {
+                    auto path=pass==0?qEnvironmentVariable("SIMPLECUT_TEST_VOLUME",home):home;
+                    path=QFileInfo(path).canonicalFilePath();
+                    QListWidgetItem *place=nullptr;
+                    for(int i=0;i<list->count();++i)
+                        if(list->item(i)->data(Qt::UserRole).toString()==path) place=list->item(i);
+                    QVERIFY2(place,qPrintable(path));
+                    list->scrollToItem(place);
+                    QTest::mouseClick(list->viewport(),Qt::LeftButton,{},list->visualItemRect(place).center());
+                    QCOMPARE(picker->directory().canonicalPath(),path);
+                } else {
+                    auto *tree=picker->findChild<QTreeView*>("treeView");
+                    auto *fs=picker->findChild<QFileSystemModel*>();
+                    QVERIFY(tree && fs);
+                    QTRY_VERIFY(fs->index(destination).isValid() && !tree->visualRect(fs->index(destination)).isEmpty());
+                    QTest::mouseClick(tree->viewport(),Qt::LeftButton,{},tree->visualRect(fs->index(destination)).center());
+                }
+                if(pass==0) box->button(QDialogButtonBox::Cancel)->click();
+                else {
+                    auto *confirm=box->button(QDialogButtonBox::Open);
+                    QVERIFY(confirm && confirm->isEnabled());
+                    QCOMPARE(confirm->text(),"Select Folder");
+                    confirm->click();
+                    QCOMPARE(picker->result(),int(QDialog::Accepted));
+                }
+                visited=true;
+                close.dismiss();
+            });
+            inspect.start(20);
+            browse->click();
+            QVERIFY(visited && settings.isVisible());
+            const auto expected=pass==0?tmp.path():pass==1?home:destination;
+            QCOMPARE(QFileInfo(folder->text()).canonicalFilePath(),QFileInfo(expected).canonicalFilePath());
+        }
+        settings.accept();
+        QCOMPARE(settings.result(),int(QDialog::Accepted));
+        QCOMPARE(QDir::cleanPath(settings.outputPath()),collection?destination:QDir(destination).filePath("Model.glb"));
     }
 
     void importExportThroughWindow_data() {

@@ -87,6 +87,8 @@ The plane classifies whole triangles by their centers, including hidden faces an
 | Just the plate or selected faces | Click the object or confirm a face selection. Choose **Export → Current Selection**. You can export a face selection before separating it. |
 | One file for each object | Click **Export Collection**, choose the format and destination folder, check the file preview and export. In the regular export dialog, choose the **Collection** tile. |
 
+In both export dialogs, click the folder button beside **Destination Folder**. Choose a standard folder under **Places** or a mounted drive under **Devices**, browse to your destination and click **Select Folder**. You can also create a folder from the picker.
+
 ![Export scope tiles for Entire Model, Current Selection and Collection](docs/bilder/export-scope.png)
 
 A collection keeps the objects' edited positions and names each file `SourceName.ObjectName.extension`. For example, exporting the objects `Shield` and `Helmet` from `Model.v2.obj` produces the two STL files shown below.
